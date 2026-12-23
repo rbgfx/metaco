@@ -231,6 +231,17 @@ class TestNativeRegressions < Test::Unit::TestCase
     assert_equal [{type: :key_release, key: 7, modifiers: [:command]}], keys(handle)
   end
 
+  test "Command-Q asks every window to close and is still reported" do
+    handles = [window(64, 64, metal: false), window(64, 64, metal: false)]
+    keys(handles.first)
+    MetacoTest.post_key(handles.first, KEY_DOWN, 12, 0, false)
+    MetacoTest.post_key(handles.first, KEY_DOWN, 0, COMMAND, false)
+    assert_equal [false, false], handles.map { |handle| Metaco.should_close?(handle) }
+    MetacoTest.post_key(handles.first, KEY_DOWN, 12, COMMAND, false)
+    assert_equal [true, true], handles.map { |handle| Metaco.should_close?(handle) }
+    assert_equal [12, 0, 12], keys(handles.first).map { |event| event[:key] }
+  end
+
   test "held keys are marked as repeats" do
     handle = window(64, 64, metal: false)
     keys(handle)

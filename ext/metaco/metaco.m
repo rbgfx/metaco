@@ -402,6 +402,14 @@ static NSArray<NSString *> *event_modifiers(NSEvent *event) {
         @"modifiers": event_modifiers(event)
     };
     [self.pendingEvents addObject:eventDict];
+
+    // An application without a menu bar has no Quit item to handle Command-Q.
+    if (event.modifierFlags & NSEventModifierFlagCommand &&
+        [event.charactersIgnoringModifiers isEqualToString:@"q"]) {
+        for (NSWindow *window in NSApp.windows) {
+            if ([window isKindOfClass:[MetacoWindow class]]) ((MetacoWindow *)window).shouldClose = YES;
+        }
+    }
 }
 
 - (void)keyUp:(NSEvent *)event {

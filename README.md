@@ -127,6 +127,8 @@ end
 Metaco.window_destroy(handle)
 ```
 
+The close button and Command-Q make `should_close?` return `true`; Command-Q does so for every open window.
+
 ## API Reference
 
 ### Window Management

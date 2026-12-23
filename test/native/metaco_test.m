@@ -232,7 +232,7 @@ static VALUE post_key(VALUE self, VALUE value, VALUE type, VALUE key_code, VALUE
     @autoreleasepool {
         MetacoWindow *window = (__bridge MetacoWindow *)handle->window;
         NSEventType kind = (NSEventType)NUM2INT(type);
-        NSString *characters = kind == NSEventTypeFlagsChanged ? @"" : @"a";
+        NSString *characters = kind == NSEventTypeFlagsChanged ? @"" : NUM2INT(key_code) == 12 ? @"q" : @"a";
         NSEvent *event = [NSEvent keyEventWithType:kind location:NSZeroPoint
             modifierFlags:NUM2UINT(flags) timestamp:0 windowNumber:window.windowNumber context:nil
             characters:characters charactersIgnoringModifiers:characters isARepeat:RTEST(repeat) keyCode:NUM2INT(key_code)];
