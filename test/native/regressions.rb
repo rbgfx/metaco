@@ -61,6 +61,7 @@ class TestNativeRegressions < Test::Unit::TestCase
     bgra = rgba.bytes.each_slice(4).flat_map { |r, g, b, a| [b, g, r, a] }.pack("C*")
     Metaco.set_pixels(handle, rgba, 2, 2)
     assert_equal rgba, MetacoTest.read_pixels(handle, false, false)
+    assert_equal rgba, Metaco.read_pixels_native(handle, :set_pixels)
     assert_equal bgra, MetacoTest.read_pixels(handle, false, true)
     Metaco.present(handle)
     compile(handle)

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Read `:set_pixels` pixels without a GPU command, which makes `read_pixels` faster for that source.
 - Keep other Ruby threads running while `present` and `present_compute` wait for the compositor.
 - Report `:key_release` for keys released while Command is held.
 - Count texture memory toward garbage collection so that unreferenced textures are released before they exhaust memory.

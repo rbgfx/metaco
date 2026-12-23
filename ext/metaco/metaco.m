@@ -1170,6 +1170,11 @@ static VALUE cocoa_read_pixels_native(VALUE self, VALUE value, VALUE source) {
             id<MTLTexture> sourceTexture = compute ? window.metalView.outputTexture : window.metalView.texture;
             if (!sourceTexture) {
                 native_error(&error, @"Pixel source is not available");
+            } else if (!compute) {
+                // Only the CPU writes this texture, so its CPU copy is current.
+                [sourceTexture getBytes:RSTRING_PTR(output) bytesPerRow:(size_t)handle->width * 4
+                             fromRegion:MTLRegionMake2D(0, 0, handle->width, handle->height)
+                            mipmapLevel:0];
             } else {
                 MTLTextureDescriptor *desc = [MTLTextureDescriptor
                     texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm
