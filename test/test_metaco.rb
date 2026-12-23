@@ -138,6 +138,7 @@ class TestMetaco < Test::Unit::TestCase
       replacement = Metaco.window_create(1, 1, "Replacement")
       assert_nil Metaco.window_destroy(handle)
       {
+        window_set_cursor_visible: [false], window_set_fullscreen: [true], window_fullscreen?: [],
         should_close?: [], poll_events: [], present: [], metal_compute_available?: [],
         has_compute_shader?: [], present_compute: [], set_pixels: ["\0" * 4, 1, 1],
         compile_compute_shader: [""], dispatch_compute: [""]
@@ -188,7 +189,7 @@ class TestMetaco < Test::Unit::TestCase
         Metaco.singleton_class.prepend(Module.new { def should_close?(handle) = (@frames = @frames.to_i + 1) > 2 || super })
       RUBY
 
-      assert_equal 2, examples.size
+      assert_equal 3, examples.size
       examples.each do |source|
         output, status = Open3.capture2e(RbConfig.ruby, "-I#{File.join(root, "lib")}", stdin_data: stop_after_two_frames + source)
         assert_predicate status, :success?, output

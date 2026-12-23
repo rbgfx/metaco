@@ -254,6 +254,42 @@ static VALUE window_title(VALUE self, VALUE value) {
     return rb_str_new_cstr(((__bridge MetacoWindow *)handle->window).title.UTF8String);
 }
 
+static VALUE frame_to_ruby(NSRect frame) {
+    return rb_ary_new_from_args(4, DBL2NUM(frame.origin.x), DBL2NUM(frame.origin.y),
+                                DBL2NUM(frame.size.width), DBL2NUM(frame.size.height));
+}
+
+static VALUE window_frame(VALUE self, VALUE value) {
+    MetacoHandle *handle = get_handle(value, NO);
+    return frame_to_ruby(((__bridge MetacoWindow *)handle->window).frame);
+}
+
+static VALUE screen_frame(VALUE self, VALUE value) {
+    MetacoHandle *handle = get_handle(value, NO);
+    return frame_to_ruby(((__bridge MetacoWindow *)handle->window).screen.frame);
+}
+
+// Reports the cursor that the application shows after the pointer enters the window.
+static VALUE cursor_hidden(VALUE self, VALUE value) {
+    MetacoHandle *handle = get_handle(value, NO);
+    BOOL hidden;
+    @autoreleasepool {
+        [[NSCursor arrowCursor] set];
+        MetacoWindow *window = (__bridge MetacoWindow *)handle->window;
+        [window.contentView updateTrackingAreas];
+        for (NSTrackingArea *area in window.contentView.trackingAreas) {
+            if (area.options & NSTrackingCursorUpdate) [area.owner cursorUpdate:NSApp.currentEvent];
+        }
+        hidden = NSCursor.currentCursor == blank_cursor();
+    }
+    RB_GC_GUARD(value);
+    return hidden ? Qtrue : Qfalse;
+}
+
+static VALUE arrow_cursor(VALUE self) {
+    return NSCursor.currentCursor == NSCursor.arrowCursor ? Qtrue : Qfalse;
+}
+
 static VALUE post_events(VALUE self, VALUE value) {
     MetacoHandle *handle = get_handle(value, NO);
     @autoreleasepool {
@@ -309,5 +345,9 @@ void Init_metaco_test(void) {
     rb_define_module_function(support, "resize_window", resize_window, 3);
     rb_define_module_function(support, "post_events", post_events, 1);
     rb_define_module_function(support, "window_title", window_title, 1);
+    rb_define_module_function(support, "window_frame", window_frame, 1);
+    rb_define_module_function(support, "screen_frame", screen_frame, 1);
+    rb_define_module_function(support, "cursor_hidden?", cursor_hidden, 1);
+    rb_define_module_function(support, "arrow_cursor?", arrow_cursor, 0);
     rb_define_module_function(support, "post_key", post_key, 5);
 }

@@ -265,6 +265,21 @@ static NSArray<NSString *> *event_modifiers(NSEvent *event) {
     return result;
 }
 
+static NSCursor *blank_cursor(void) {
+    static NSCursor *cursor;
+    if (!cursor) {
+        NSBitmapImageRep *pixels = [[NSBitmapImageRep alloc]
+            initWithBitmapDataPlanes:NULL pixelsWide:16 pixelsHigh:16 bitsPerSample:8 samplesPerPixel:4
+                            hasAlpha:YES isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace
+                         bytesPerRow:16 * 4 bitsPerPixel:32];
+        memset(pixels.bitmapData, 0, 16 * 16 * 4);
+        NSImage *image = [[NSImage alloc] initWithSize:NSMakeSize(16, 16)];
+        [image addRepresentation:pixels];
+        cursor = [[NSCursor alloc] initWithImage:image hotSpot:NSZeroPoint];
+    }
+    return cursor;
+}
+
 @interface MetacoWindow : NSWindow <NSWindowDelegate>
 @property (nonatomic, assign) BOOL shouldClose;
 @property (nonatomic, strong) NSMutableArray *pendingEvents;
@@ -275,6 +290,12 @@ static NSArray<NSString *> *event_modifiers(NSEvent *event) {
 @property (nonatomic, assign) int initialHeight;
 @property (nonatomic, assign) BOOL initializing;
 @property (nonatomic, assign) BOOL hasResized;
+@property (nonatomic, strong) NSTrackingArea *hiddenCursorArea;
+@property (nonatomic, assign) BOOL borderlessFullscreen;
+@property (nonatomic, assign) BOOL nativeFullscreen; // Entered with the green title bar button.
+@property (nonatomic, assign) BOOL changingFullscreen;
+@property (nonatomic, assign) NSRect windowedFrame;
+@property (nonatomic, assign) NSWindowStyleMask windowedStyle;
 // Fallback for non-Metal
 @property (nonatomic, strong) NSBitmapImageRep *bitmapRep;
 @property (nonatomic, strong) NSImageView *imageView;
@@ -362,15 +383,82 @@ static NSArray<NSString *> *event_modifiers(NSEvent *event) {
 }
 
 - (void)windowDidBecomeKey:(NSNotification *)notification {
+    [self updateFullscreenLevel];
+    [self updateCursor];
     [self.pendingEvents addObject:@{@"type": @"focus"}];
 }
 
 - (void)windowDidResignKey:(NSNotification *)notification {
+    [self updateFullscreenLevel];
     [self.pendingEvents addObject:@{@"type": @"blur"}];
 }
 
+- (void)setCursorHidden:(BOOL)hidden {
+    if (hidden == (self.hiddenCursorArea != nil)) return;
+    if (hidden) {
+        self.hiddenCursorArea = [[NSTrackingArea alloc]
+            initWithRect:NSZeroRect
+                 options:NSTrackingCursorUpdate | NSTrackingActiveInKeyWindow | NSTrackingInVisibleRect
+                   owner:self
+                userInfo:nil];
+        [self.contentView addTrackingArea:self.hiddenCursorArea];
+    } else {
+        [self.contentView removeTrackingArea:self.hiddenCursorArea];
+        self.hiddenCursorArea = nil;
+        if (NSCursor.currentCursor == blank_cursor()) [[NSCursor arrowCursor] set];
+    }
+    [self updateCursor];
+}
+
+- (void)updateCursor {
+    if (self.hiddenCursorArea && self.isKeyWindow &&
+        NSPointInRect(self.mouseLocationOutsideOfEventStream, self.contentView.frame)) [blank_cursor() set];
+}
+
+- (void)cursorUpdate:(NSEvent *)event {
+    if (self.hiddenCursorArea) [blank_cursor() set];
+    else [super cursorUpdate:event];
+}
+
+- (BOOL)isFullscreen { return self.borderlessFullscreen || self.nativeFullscreen; }
+
+- (void)windowWillEnterFullScreen:(NSNotification *)notification { self.nativeFullscreen = YES; }
+- (void)windowDidFailToEnterFullScreen:(NSWindow *)window { self.nativeFullscreen = NO; }
+- (void)windowDidExitFullScreen:(NSNotification *)notification { self.nativeFullscreen = NO; }
+
+// A raised window covers the menu bar and the Dock without changing them for the
+// whole application. Without focus it must not cover the windows of other applications.
+- (void)updateFullscreenLevel {
+    NSInteger level = self.borderlessFullscreen && self.isKeyWindow ? NSMainMenuWindowLevel + 1 : NSNormalWindowLevel;
+    if (self.level != level) self.level = level;
+}
+
+- (BOOL)setFullscreen:(BOOL)fullscreen {
+    if (fullscreen == self.isFullscreen) return YES;
+    if (self.nativeFullscreen) {
+        [self toggleFullScreen:nil];
+        return YES;
+    }
+    NSScreen *screen = self.screen ?: NSScreen.mainScreen;
+    if (fullscreen && !screen) return NO;
+
+    if (fullscreen) {
+        self.windowedFrame = self.frame;
+        self.windowedStyle = self.styleMask;
+    }
+    self.changingFullscreen = YES;
+    self.borderlessFullscreen = fullscreen;
+    self.styleMask = fullscreen ? NSWindowStyleMaskBorderless : self.windowedStyle;
+    [self updateFullscreenLevel];
+    [self setFrame:fullscreen ? screen.frame : self.windowedFrame display:YES];
+    self.changingFullscreen = NO;
+    [self windowDidResize:[NSNotification notificationWithName:NSWindowDidResizeNotification object:self]];
+    [self updateCursor];
+    return YES;
+}
+
 - (void)windowDidResize:(NSNotification *)notification {
-    if (self.initializing) return;
+    if (self.initializing || self.changingFullscreen) return;
     NSRect content = [self contentRectForFrameRect:self.frame];
     if (!self.hasResized && content.size.width <= 1.0 && content.size.height <= 1.0 &&
         (self.initialWidth > 1 || self.initialHeight > 1)) return;
@@ -617,6 +705,7 @@ static void release_window(void *ptr) {
     @autoreleasepool {
         MetacoWindow *window = (__bridge_transfer MetacoWindow *)ptr;
         window.delegate = nil;
+        [window setCursorHidden:NO];
         [window orderOut:nil];
         [window setContentView:nil];
         [window.metalView releaseResources];
@@ -772,6 +861,36 @@ static VALUE cocoa_window_set_title(VALUE self, VALUE value, VALUE title) {
     RB_GC_GUARD(value);
     if (!valid_title) rb_raise(rb_eArgError, "Title must contain valid UTF-8");
     return Qnil;
+}
+
+static VALUE cocoa_window_set_cursor_visible(VALUE self, VALUE value, VALUE visible) {
+    MetacoHandle *handle = get_handle(value, NO);
+    @autoreleasepool {
+        [(__bridge MetacoWindow *)handle->window setCursorHidden:!RTEST(visible)];
+    }
+    RB_GC_GUARD(value);
+    return Qnil;
+}
+
+static VALUE cocoa_window_set_fullscreen(VALUE self, VALUE value, VALUE fullscreen) {
+    MetacoHandle *handle = get_handle(value, NO);
+    BOOL changed;
+    @autoreleasepool {
+        changed = [(__bridge MetacoWindow *)handle->window setFullscreen:RTEST(fullscreen)];
+    }
+    RB_GC_GUARD(value);
+    if (!changed) rb_raise(rb_eRuntimeError, "No screen is available");
+    return Qnil;
+}
+
+static VALUE cocoa_window_fullscreen(VALUE self, VALUE value) {
+    MetacoHandle *handle = get_handle(value, NO);
+    BOOL result;
+    @autoreleasepool {
+        result = ((__bridge MetacoWindow *)handle->window).isFullscreen;
+    }
+    RB_GC_GUARD(value);
+    return result ? Qtrue : Qfalse;
 }
 
 static VALUE cocoa_window_destroy(VALUE self, VALUE value) {
@@ -1296,6 +1415,9 @@ void Init_metaco(void) {
     rb_define_module_function(mMetaco, "window_create", cocoa_window_create, -1);
     rb_define_module_function(mMetaco, "window_destroy", cocoa_window_destroy, 1);
     rb_define_module_function(mMetaco, "window_set_title", cocoa_window_set_title, 2);
+    rb_define_module_function(mMetaco, "window_set_cursor_visible", cocoa_window_set_cursor_visible, 2);
+    rb_define_module_function(mMetaco, "window_set_fullscreen", cocoa_window_set_fullscreen, 2);
+    rb_define_module_function(mMetaco, "window_fullscreen?", cocoa_window_fullscreen, 1);
     rb_define_module_function(mMetaco, "set_pixels", cocoa_set_pixels, 4);
     rb_define_module_function(mMetaco, "present", cocoa_present, 1);
     rb_define_module_function(mMetaco, "poll_events", cocoa_poll_events, 1);

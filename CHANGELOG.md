@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add `window_set_fullscreen` and `window_fullscreen?` to switch a window between its frame and the whole screen.
+- Add `window_set_cursor_visible` to hide the mouse cursor over a window.
 - Free destroyed windows. Every window that was rendered or measured stayed in memory until the program exited.
 - Make `should_close?` return `true` for every open window after Command-Q.
 - Name the expected and given sizes when `set_pixels` rejects dimensions. The README window example uses `framebuffer_size`; it raised `ArgumentError` on Retina displays.

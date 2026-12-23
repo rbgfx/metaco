@@ -269,6 +269,66 @@ class TestNativeRegressions < Test::Unit::TestCase
     assert_raise(TypeError) { Metaco.window_set_title(handle, nil) }
   end
 
+  test "the cursor hides over a window until it is shown or the window closes" do
+    handle = window(320, 240, metal: false)
+    other = window(320, 240, metal: false)
+    2.times { assert_nil Metaco.window_set_cursor_visible(handle, false) }
+    assert_equal [true, false], [handle, other].map { |value| MetacoTest.cursor_hidden?(value) }
+    Metaco.window_set_cursor_visible(handle, true)
+    assert_false MetacoTest.cursor_hidden?(handle)
+
+    Metaco.window_set_cursor_visible(handle, false)
+    assert_true MetacoTest.cursor_hidden?(handle)
+    Metaco.window_destroy(handle)
+    assert_true MetacoTest.arrow_cursor?
+  end
+
+  test "full screen covers the screen and leaving it restores the window" do
+    handle = window(320, 240, metal: false)
+    Metaco.window_set_title(handle, "Viewer")
+    Metaco.poll_events(handle)
+    frame = MetacoTest.window_frame(handle)
+    screen = MetacoTest.screen_frame(handle)
+    assert_false Metaco.window_fullscreen?(handle)
+
+    2.times { assert_nil Metaco.window_set_fullscreen(handle, true) }
+    assert_true Metaco.window_fullscreen?(handle)
+    assert_equal screen, MetacoTest.window_frame(handle)
+    assert_equal screen.last(2), Metaco.window_size(handle)
+    width, height = Metaco.framebuffer_size(handle)
+    Metaco.set_pixels(handle, "\0" * (width * height * 4), width, height)
+    Metaco.present(handle)
+
+    2.times { assert_nil Metaco.window_set_fullscreen(handle, false) }
+    assert_false Metaco.window_fullscreen?(handle)
+    assert_equal frame, MetacoTest.window_frame(handle)
+    assert_equal "Viewer", MetacoTest.window_title(handle)
+    sizes = Metaco.poll_events(handle).select { |event| event[:type] == :resize }.map { |event| event.values_at(:width, :height) }
+    assert_equal [screen.last(2), [320, 240]], sizes
+  end
+
+  test "a window destroyed in full screen with a hidden cursor is deallocated" do
+    handle = window(320, 240, metal: false)
+    GC.stress = true
+    Metaco.window_set_cursor_visible(handle, false)
+    Metaco.window_set_fullscreen(handle, true)
+    assert_true Metaco.window_fullscreen?(handle)
+    GC.stress = false
+    Metaco.poll_events(handle)
+    MetacoTest.watch_window(handle)
+    Metaco.window_destroy(handle)
+
+    pump = window(1, 1, metal: false)
+    200.times do
+      break if MetacoTest.watched_window_released?
+      Metaco.poll_events(pump)
+      sleep 0.01
+    end
+    assert_true MetacoTest.watched_window_released?
+  ensure
+    GC.stress = false
+  end
+
   test "unreferenced textures are collected before they exhaust memory" do
     handle = window
     pixels = "\0" * (1024 * 1024 * 4)

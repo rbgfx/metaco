@@ -34,6 +34,18 @@ else
       raise LoadError, "Metaco is only available on macOS"
     end
 
+    def self.window_set_cursor_visible(_handle, _visible)
+      raise LoadError, "Metaco is only available on macOS"
+    end
+
+    def self.window_set_fullscreen(_handle, _fullscreen)
+      raise LoadError, "Metaco is only available on macOS"
+    end
+
+    def self.window_fullscreen?(_handle)
+      raise LoadError, "Metaco is only available on macOS"
+    end
+
     def self.set_pixels(_handle, _data, _w, _h)
       raise LoadError, "Metaco is only available on macOS"
     end

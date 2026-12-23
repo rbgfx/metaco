@@ -127,6 +127,34 @@ end
 Metaco.window_destroy(handle)
 ```
 
+### Full Screen and Cursor
+
+Press F to switch between the window and the whole screen, and close the window or press Command-Q to quit:
+
+```ruby
+require "metaco"
+
+Metaco.init
+handle = Metaco.window_create(800, 600, "Viewer")
+Metaco.window_set_cursor_visible(handle, false)
+
+until Metaco.should_close?(handle)
+  width, height = Metaco.framebuffer_size(handle)
+  Metaco.set_pixels(handle, "\x10\x18\x27\xFF" * (width * height), width, height)
+  Metaco.present(handle)
+
+  Metaco.poll_events(handle).each do |event|
+    next unless event[:type] == :key_press && event[:char] == "f"
+
+    Metaco.window_set_fullscreen(handle, !Metaco.window_fullscreen?(handle))
+  end
+end
+
+Metaco.window_destroy(handle)
+```
+
+The framebuffer size changes with the switch, so read `framebuffer_size` for every frame, or handle the `:resize` event.
+
 The close button and Command-Q make `should_close?` return `true`; Command-Q does so for every open window.
 
 ## API Reference
@@ -139,6 +167,9 @@ The close button and Command-Q make `should_close?` return `true`; Command-Q doe
 | `window_create(width, height, title, resizable: false, high_dpi: false)` | Create a new window, returns a `Metaco::Window` handle |
 | `window_destroy(handle)` | Close and release the window; repeated calls are safe |
 | `window_set_title(handle, title)` | Change the title of an open window |
+| `window_set_fullscreen(handle, fullscreen)` | Cover the whole screen with the window, or restore its previous frame |
+| `window_fullscreen?(handle)` | Check if the window is in full screen, including with the green title bar button |
+| `window_set_cursor_visible(handle, visible)` | Show or hide the mouse cursor while it is over the content of the window and the window has focus |
 | `should_close?(handle)` | Check if window should close |
 | `poll_events(handle)` | Poll and return pending events |
 | `window_size(handle)` | Return the current logical `[width, height]` |
@@ -188,6 +219,7 @@ Key and mouse events include `:modifiers`, an array of `:shift`, `:control`, `:o
 - Handles are opaque `Metaco::Window` objects, replacing the integer pointers returned by 0.1.0. Pass them unchanged to Metaco methods. A closed handle raises `ArgumentError` on operations other than `window_destroy`; unrelated objects raise `TypeError`.
 - Release windows in an `ensure` block. GC also schedules AppKit cleanup on the main thread when necessary and releases abandoned window resources; `poll_events` services this queue.
 - Width and height must be between 1 and 16,384. `resizable:` is false by default. `window_size` reports logical points; `framebuffer_size` reports drawable pixels, including the backing scale when `high_dpi: true`. `set_pixels` requires the current framebuffer dimensions and at least `width * height * 4` bytes of row-major RGBA data, with unpremultiplied alpha. Extra trailing bytes are ignored. Invalid dimensions or short buffers raise `ArgumentError`.
+- `window_set_fullscreen` switches at once and works for windows that are not resizable. The window covers the menu bar and the Dock while it has focus. A window that entered full screen with the green title bar button leaves it with the animation of macOS, so call `poll_events` until `window_fullscreen?` returns `false`.
 - Titles and shader sources must contain valid UTF-8. Key event `:char` strings use UTF-8 and preserve embedded NUL characters. Mouse buttons are numbered 0 (left), 1 (right), and 2 (middle); dragging produces `:mouse_move` events.
 - Compute shaders use the entry point `compute_shader`, output texture 0, and a uniform buffer at index 0. Uniforms may contain 0–256 bytes; remaining bytes are zeroed on every dispatch. Larger inputs raise `ArgumentError`. Shader uniform structures must fit within 256 bytes.
 - Failed compilation preserves the previous shader and its resources. Dispatch and compute presentation require a compiled shader. GPU command failures raise `RuntimeError` after native resources have been cleaned up.
