@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "open3"
+require "rbconfig"
 
 class TestMetaco < Test::Unit::TestCase
   def self.gui_available?
@@ -174,6 +176,26 @@ class TestMetaco < Test::Unit::TestCase
     end
   end
 
+  sub_test_case "README" do
+    test "window examples run" do
+      omit unless TestMetaco.gui_available?
+
+      root = File.expand_path("..", __dir__)
+      examples = File.read(File.join(root, "README.md")).scan(/```ruby\n(.*?)```/m).flatten
+                     .select { |source| source.include?("window_create") }
+      stop_after_two_frames = <<~RUBY
+        require "metaco"
+        Metaco.singleton_class.prepend(Module.new { def should_close?(handle) = (@frames = @frames.to_i + 1) > 2 || super })
+      RUBY
+
+      assert_equal 2, examples.size
+      examples.each do |source|
+        output, status = Open3.capture2e(RbConfig.ruby, "-I#{File.join(root, "lib")}", stdin_data: stop_after_two_frames + source)
+        assert_predicate status, :success?, output
+      end
+    end
+  end
+
   sub_test_case "pixel operations" do
     setup do
       omit unless TestMetaco.gui_available?
@@ -205,7 +227,8 @@ class TestMetaco < Test::Unit::TestCase
 
     test "set_pixels rejects dimensions that differ from the window" do
       [[1, 1], [640, 480], [240, 320]].each do |w, h|
-        assert_raise(ArgumentError) { Metaco.set_pixels(@handle, "\0" * (w * h * 4), w, h) }
+        error = assert_raise(ArgumentError) { Metaco.set_pixels(@handle, "\0" * (w * h * 4), w, h) }
+        assert_include error.message, "expected 320x240, got #{w}x#{h}"
       end
     end
 

@@ -62,8 +62,8 @@ handle = Metaco.window_create(800, 600, "My Window", resizable: true, high_dpi: 
 
 # Main loop
 until Metaco.should_close?(handle)
-  # Create pixel buffer (RGBA format)
-  width, height = 800, 600
+  # Create pixel buffer (RGBA format). The size changes with the window and the display scale.
+  width, height = Metaco.framebuffer_size(handle)
   buffer = "\xFF\x00\x00\xFF" * (width * height)  # Red
 
   # Update pixels and present
@@ -170,6 +170,8 @@ Metaco.window_destroy(handle)
 - `:mouse_press` - Mouse button pressed (`:x`, `:y`, `:button`)
 - `:mouse_release` - Mouse button released (`:x`, `:y`, `:button`)
 - `:mouse_move` - Mouse moved (`:x`, `:y`)
+
+  Mouse coordinates are logical points from the bottom-left corner of the window. For a top-left origin use `window_size(handle)[1] - 1 - y`.
 - `:scroll` - Scroll distance in pixels (`:dx`, `:dy`, `:modifiers`). Wheel ticks are scaled by 10; positive `:dy` follows Cocoa's upward convention.
 - `:focus` / `:blur` - Window key focus changed
 - `:resize` - Window size changed (`:width`, `:height`, `:framebuffer_width`, `:framebuffer_height`)

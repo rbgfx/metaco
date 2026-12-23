@@ -779,7 +779,8 @@ static VALUE cocoa_set_pixels(VALUE self, VALUE value, VALUE buffer, VALUE width
         rb_raise(rb_eRuntimeError, "%s", resize_error.localizedDescription.UTF8String);
     }
     if (w != handle->width || h != handle->height) {
-        rb_raise(rb_eArgError, "Pixel dimensions must match the window");
+        rb_raise(rb_eArgError, "Pixel dimensions must match framebuffer_size: expected %dx%d, got %dx%d",
+                 handle->width, handle->height, w, h);
     }
     if ((size_t)RSTRING_LEN(buffer) < length) rb_raise(rb_eArgError, "Buffer too small");
 
