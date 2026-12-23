@@ -701,9 +701,20 @@ static BOOL sync_handle_dimensions(MetacoHandle *handle, NSError **error) {
     return YES;
 }
 
+// AppKit leaves the application without a key window when the current one closes.
+static void focus_next_window(void) {
+    for (NSWindow *window in NSApp.orderedWindows) {
+        if (window.isVisible && [window isKindOfClass:[MetacoWindow class]]) {
+            [window makeKeyWindow];
+            return;
+        }
+    }
+}
+
 static void release_window(void *ptr) {
     @autoreleasepool {
         MetacoWindow *window = (__bridge_transfer MetacoWindow *)ptr;
+        BOOL wasKey = window.isKeyWindow;
         window.delegate = nil;
         [window setCursorHidden:NO];
         [window orderOut:nil];
@@ -714,6 +725,7 @@ static void release_window(void *ptr) {
         window.bitmapRep = nil;
         window.pendingEvents = nil;
         [window close];
+        if (wasKey) focus_next_window();
     }
 }
 

@@ -329,6 +329,17 @@ class TestNativeRegressions < Test::Unit::TestCase
     GC.stress = false
   end
 
+  test "closing the focused window focuses the next one" do
+    handle = window(320, 240, metal: false)
+    top = window(320, 240, metal: false)
+    focused = -> { Metaco.poll_events(top).any? { |event| event[:type] == :focus } }
+    omit "The application cannot become active" unless 100.times.any? { sleep 0.01; focused.call }
+    Metaco.poll_events(handle)
+
+    Metaco.window_destroy(top)
+    assert_equal [:focus], Metaco.poll_events(handle).map { |event| event[:type] }
+  end
+
   test "unreferenced textures are collected before they exhaust memory" do
     handle = window
     pixels = "\0" * (1024 * 1024 * 4)
