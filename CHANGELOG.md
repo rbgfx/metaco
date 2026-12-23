@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add `window_set_title` to change the title of an open window.
+- Report presses and releases of the Shift, Control, Option, Command, and Caps Lock keys, and add `:repeat` to `:key_press` events.
 - Read `:set_pixels` pixels without a GPU command, which makes `read_pixels` faster for that source.
 - Keep other Ruby threads running while `present` and `present_compute` wait for the compositor.
 - Report `:key_release` for keys released while Command is held.

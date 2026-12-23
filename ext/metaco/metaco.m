@@ -398,6 +398,7 @@ static NSArray<NSString *> *event_modifiers(NSEvent *event) {
         @"type": @"key_press",
         @"key": @([event keyCode]),
         @"char": [event characters] ?: @"",
+        @"repeat": @(event.isARepeat),
         @"modifiers": event_modifiers(event)
     };
     [self.pendingEvents addObject:eventDict];
@@ -410,6 +411,34 @@ static NSArray<NSString *> *event_modifiers(NSEvent *event) {
         @"modifiers": event_modifiers(event)
     };
     [self.pendingEvents addObject:eventDict];
+}
+
+// Cocoa reports modifier keys only as a change of flags. The device-dependent
+// bits tell the left key from the right one while both are held.
+- (void)flagsChanged:(NSEvent *)event {
+    NSEventModifierFlags mask;
+    switch (event.keyCode) {
+        case 54: mask = 0x10; break;      // right Command
+        case 55: mask = 0x08; break;      // left Command
+        case 56: mask = 0x02; break;      // left Shift
+        case 57: mask = NSEventModifierFlagCapsLock; break;
+        case 58: mask = 0x20; break;      // left Option
+        case 59: mask = 0x01; break;      // left Control
+        case 60: mask = 0x04; break;      // right Shift
+        case 61: mask = 0x40; break;      // right Option
+        case 62: mask = 0x2000; break;    // right Control
+        default: return;
+    }
+    if (event.modifierFlags & mask) {
+        [self.pendingEvents addObject:@{
+            @"type": @"key_press", @"key": @(event.keyCode), @"char": @"",
+            @"repeat": @NO, @"modifiers": event_modifiers(event)
+        }];
+    } else {
+        [self.pendingEvents addObject:@{
+            @"type": @"key_release", @"key": @(event.keyCode), @"modifiers": event_modifiers(event)
+        }];
+    }
 }
 
 - (void)mouseDown:(NSEvent *)event {
@@ -712,6 +741,23 @@ static VALUE cocoa_window_create(int argc, VALUE *argv, VALUE self) {
     return cocoa_window_create_native(self, width, height, title, resizable, high_dpi);
 }
 
+static VALUE cocoa_window_set_title(VALUE self, VALUE value, VALUE title) {
+    MetacoHandle *handle = get_handle(value, NO);
+    Check_Type(title, T_STRING);
+    BOOL valid_title;
+    @autoreleasepool {
+        NSString *text = [[NSString alloc] initWithBytes:RSTRING_PTR(title)
+                                                length:RSTRING_LEN(title)
+                                              encoding:NSUTF8StringEncoding];
+        valid_title = text != nil;
+        if (valid_title) ((__bridge MetacoWindow *)handle->window).title = text;
+    }
+    RB_GC_GUARD(title);
+    RB_GC_GUARD(value);
+    if (!valid_title) rb_raise(rb_eArgError, "Title must contain valid UTF-8");
+    return Qnil;
+}
+
 static VALUE cocoa_window_destroy(VALUE self, VALUE value) {
     MetacoHandle *handle = get_handle(value, YES);
     void *ptr = handle->window;
@@ -866,6 +912,9 @@ static VALUE events_to_ruby(VALUE ptr) {
             __unsafe_unretained NSString *characters = dict[@"char"];
             rb_hash_aset(hash, ID2SYM(rb_intern("char")),
                          string_to_ruby((VALUE)(__bridge void *)characters));
+        }
+        if (dict[@"repeat"]) {
+            rb_hash_aset(hash, ID2SYM(rb_intern("repeat")), [dict[@"repeat"] boolValue] ? Qtrue : Qfalse);
         }
         if (dict[@"x"]) {
             rb_hash_aset(hash, ID2SYM(rb_intern("x")), DBL2NUM([dict[@"x"] doubleValue]));
@@ -1229,6 +1278,7 @@ void Init_metaco(void) {
     rb_define_module_function(mMetaco, "init", cocoa_init, 0);
     rb_define_module_function(mMetaco, "window_create", cocoa_window_create, -1);
     rb_define_module_function(mMetaco, "window_destroy", cocoa_window_destroy, 1);
+    rb_define_module_function(mMetaco, "window_set_title", cocoa_window_set_title, 2);
     rb_define_module_function(mMetaco, "set_pixels", cocoa_set_pixels, 4);
     rb_define_module_function(mMetaco, "present", cocoa_present, 1);
     rb_define_module_function(mMetaco, "poll_events", cocoa_poll_events, 1);

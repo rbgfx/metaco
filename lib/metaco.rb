@@ -30,6 +30,10 @@ else
       raise LoadError, "Metaco is only available on macOS"
     end
 
+    def self.window_set_title(_handle, _title)
+      raise LoadError, "Metaco is only available on macOS"
+    end
+
     def self.set_pixels(_handle, _data, _w, _h)
       raise LoadError, "Metaco is only available on macOS"
     end

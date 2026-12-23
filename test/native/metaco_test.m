@@ -231,13 +231,22 @@ static VALUE post_key(VALUE self, VALUE value, VALUE type, VALUE key_code, VALUE
     MetacoHandle *handle = get_handle(value, NO);
     @autoreleasepool {
         MetacoWindow *window = (__bridge MetacoWindow *)handle->window;
-        NSEvent *event = [NSEvent keyEventWithType:NUM2INT(type) location:NSZeroPoint
+        NSEventType kind = (NSEventType)NUM2INT(type);
+        NSString *characters = kind == NSEventTypeFlagsChanged ? @"" : @"a";
+        NSEvent *event = [NSEvent keyEventWithType:kind location:NSZeroPoint
             modifierFlags:NUM2UINT(flags) timestamp:0 windowNumber:window.windowNumber context:nil
-            characters:@"a" charactersIgnoringModifiers:@"a" isARepeat:RTEST(repeat) keyCode:NUM2INT(key_code)];
-        [NSApp postEvent:event atStart:NO];
+            characters:characters charactersIgnoringModifiers:characters isARepeat:RTEST(repeat) keyCode:NUM2INT(key_code)];
+        // Only the key window receives posted key presses, so deliver them directly.
+        if (kind == NSEventTypeKeyUp) [NSApp postEvent:event atStart:NO];
+        else [window sendEvent:event];
     }
     RB_GC_GUARD(value);
     return Qnil;
+}
+
+static VALUE window_title(VALUE self, VALUE value) {
+    MetacoHandle *handle = get_handle(value, NO);
+    return rb_str_new_cstr(((__bridge MetacoWindow *)handle->window).title.UTF8String);
 }
 
 static VALUE post_events(VALUE self, VALUE value) {
@@ -293,5 +302,6 @@ void Init_metaco_test(void) {
     rb_define_module_function(support, "gpu_waiting?", waiting, 0);
     rb_define_module_function(support, "resize_window", resize_window, 3);
     rb_define_module_function(support, "post_events", post_events, 1);
+    rb_define_module_function(support, "window_title", window_title, 1);
     rb_define_module_function(support, "post_key", post_key, 5);
 }

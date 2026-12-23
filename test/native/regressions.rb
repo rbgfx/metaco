@@ -214,7 +214,10 @@ class TestNativeRegressions < Test::Unit::TestCase
     worker&.join
   end
 
+  KEY_DOWN = 10
   KEY_UP = 11
+  FLAGS_CHANGED = 12
+  SHIFT = 1 << 17
   COMMAND = 1 << 20
 
   def keys(handle)
@@ -226,6 +229,33 @@ class TestNativeRegressions < Test::Unit::TestCase
     keys(handle)
     MetacoTest.post_key(handle, KEY_UP, 7, COMMAND, false)
     assert_equal [{type: :key_release, key: 7, modifiers: [:command]}], keys(handle)
+  end
+
+  test "held keys are marked as repeats" do
+    handle = window(64, 64, metal: false)
+    keys(handle)
+    [false, true].each { |repeat| MetacoTest.post_key(handle, KEY_DOWN, 0, 0, repeat) }
+    assert_equal [false, true], keys(handle).map { |event| event.fetch(:repeat) }
+  end
+
+  test "left and right modifier keys report presses and releases" do
+    handle = window(64, 64, metal: false)
+    keys(handle)
+    [[56, SHIFT | 0x2], [60, SHIFT | 0x6], [56, SHIFT | 0x4], [60, 0]].each do |key, flags|
+      MetacoTest.post_key(handle, FLAGS_CHANGED, key, flags, false)
+    end
+    events = keys(handle)
+    assert_equal [[:key_press, 56], [:key_press, 60], [:key_release, 56], [:key_release, 60]], events.map { |event| event.values_at(:type, :key) }
+    assert_equal ["", "", nil, nil], events.map { |event| event[:char] }
+    assert_equal [[:shift], [:shift], [:shift], []], events.map { |event| event[:modifiers] }
+  end
+
+  test "the window title can change after creation" do
+    handle = window(64, 64, metal: false)
+    assert_nil Metaco.window_set_title(handle, "60 fps 描画")
+    assert_equal "60 fps 描画", MetacoTest.window_title(handle).force_encoding(Encoding::UTF_8)
+    assert_raise(ArgumentError) { Metaco.window_set_title(handle, "\xff") }
+    assert_raise(TypeError) { Metaco.window_set_title(handle, nil) }
   end
 
   test "unreferenced textures are collected before they exhaust memory" do
