@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Keep other Ruby threads running while `present` and `present_compute` wait for the compositor.
+- Report `:key_release` for keys released while Command is held.
+- Count texture memory toward garbage collection so that unreferenced textures are released before they exhaust memory.
+
 ## 0.3.0 - 2026-09-25
 
 - Resize windows and report logical and framebuffer dimensions correctly on Retina displays, including resize events.

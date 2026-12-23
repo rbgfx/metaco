@@ -9,7 +9,7 @@
 typedef enum {
     NoFailure, NoDevice, CommandQueueFailure, TextureFailure, RenderPipelineFailure,
     ComputePipelineFailure, UniformFailure, CommandBufferFailure,
-    ComputeEncoderFailure, RenderEncoderFailure, GPUFailure, SlowGPU, EventFailure
+    ComputeEncoderFailure, RenderEncoderFailure, GPUFailure, SlowGPU, EventFailure, SlowDrawable
 } TestFailure;
 static TestFailure test_failure;
 static atomic_bool gpu_waiting;
@@ -91,6 +91,17 @@ static VALUE test_utf8_string(const char *bytes, long length);
 }
 @end
 
+@interface TestLayer : TestProxy
+@end
+@implementation TestLayer
+- (id<CAMetalDrawable>)nextDrawable {
+    atomic_store(&gpu_waiting, true);
+    usleep(100000);
+    atomic_store(&gpu_waiting, false);
+    return [self.target nextDrawable];
+}
+@end
+
 static id<MTLDevice> test_device(void) {
     if (test_failure == NoDevice) return nil;
     id<MTLDevice> device = MTLCreateSystemDefaultDevice();
@@ -111,7 +122,7 @@ static VALUE set_failure(VALUE self, VALUE kind) {
     const char *name = StringValueCStr(kind);
     const char *names[] = {"none", "no_device", "queue", "texture", "render_pipeline",
         "compute_pipeline", "uniform", "command_buffer", "compute_encoder", "render_encoder",
-        "gpu", "slow_gpu", "event"};
+        "gpu", "slow_gpu", "event", "slow_drawable"};
     for (size_t i = 0; i < sizeof(names) / sizeof(*names); i++) {
         if (strcmp(name, names[i]) == 0) { test_failure = (TestFailure)i; return Qnil; }
     }
@@ -132,6 +143,9 @@ static VALUE inject_failure(VALUE self, VALUE value, VALUE kind) {
         TestQueue *queueProxy = [TestQueue alloc];
         queueProxy.target = queue;
         view.commandQueue = test_failure == NoFailure ? queue : (id<MTLCommandQueue>)queueProxy;
+        TestLayer *layerProxy = [TestLayer alloc];
+        layerProxy.target = view.layer;
+        view.metalLayer = test_failure == SlowDrawable ? (CAMetalLayer *)layerProxy : (CAMetalLayer *)view.layer;
     }
     RB_GC_GUARD(value);
     return Qnil;
@@ -213,6 +227,19 @@ static VALUE resize_window(VALUE self, VALUE value, VALUE width, VALUE height) {
     return Qnil;
 }
 
+static VALUE post_key(VALUE self, VALUE value, VALUE type, VALUE key_code, VALUE flags, VALUE repeat) {
+    MetacoHandle *handle = get_handle(value, NO);
+    @autoreleasepool {
+        MetacoWindow *window = (__bridge MetacoWindow *)handle->window;
+        NSEvent *event = [NSEvent keyEventWithType:NUM2INT(type) location:NSZeroPoint
+            modifierFlags:NUM2UINT(flags) timestamp:0 windowNumber:window.windowNumber context:nil
+            characters:@"a" charactersIgnoringModifiers:@"a" isARepeat:RTEST(repeat) keyCode:NUM2INT(key_code)];
+        [NSApp postEvent:event atStart:NO];
+    }
+    RB_GC_GUARD(value);
+    return Qnil;
+}
+
 static VALUE post_events(VALUE self, VALUE value) {
     MetacoHandle *handle = get_handle(value, NO);
     @autoreleasepool {
@@ -266,4 +293,5 @@ void Init_metaco_test(void) {
     rb_define_module_function(support, "gpu_waiting?", waiting, 0);
     rb_define_module_function(support, "resize_window", resize_window, 3);
     rb_define_module_function(support, "post_events", post_events, 1);
+    rb_define_module_function(support, "post_key", post_key, 5);
 }

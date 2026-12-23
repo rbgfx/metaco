@@ -193,6 +193,47 @@ class TestNativeRegressions < Test::Unit::TestCase
     worker&.join
   end
 
+  test "waiting for a drawable releases the GVL" do
+    handle = window
+    MetacoTest.inject_failure(handle, "slow_drawable")
+    progressed = false
+    worker = Thread.new do
+      deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 2
+      Thread.pass until (progressed = MetacoTest.gpu_waiting?) || Process.clock_gettime(Process::CLOCK_MONOTONIC) >= deadline
+      Thread.main.raise Interrupt, "test interrupt" if progressed
+    end
+    assert_raise(Interrupt) do
+      Metaco.present(handle)
+      worker.join
+    end
+    assert_true progressed
+    MetacoTest.inject_failure(handle, "none")
+    assert_nil Metaco.present(handle)
+  ensure
+    worker&.join
+  end
+
+  KEY_UP = 11
+  COMMAND = 1 << 20
+
+  def keys(handle)
+    3.times.flat_map { Metaco.poll_events(handle) }.select { |event| event[:type].start_with?("key_") }
+  end
+
+  test "keys released while Command is held report their release" do
+    handle = window(64, 64, metal: false)
+    keys(handle)
+    MetacoTest.post_key(handle, KEY_UP, 7, COMMAND, false)
+    assert_equal [{type: :key_release, key: 7, modifiers: [:command]}], keys(handle)
+  end
+
+  test "unreferenced textures are collected before they exhaust memory" do
+    handle = window
+    pixels = "\0" * (1024 * 1024 * 4)
+    100.times { Metaco.texture_create_native(handle, 1024, 1024, pixels) }
+    assert_operator ObjectSpace.each_object(Metaco::Texture).count, :<, 90
+  end
+
   test "UTF-8 and NUL key text, all mouse buttons, and drags reach the event queue" do
     handle = window(64, 64, metal: false)
     Metaco.poll_events(handle)

@@ -131,9 +131,8 @@ static void native_error(NSError **error, NSString *message) {
     return YES;
 }
 
-- (id<MTLCommandBuffer>)presentTexture:(id<MTLTexture>)texture error:(NSError **)error {
-    id<CAMetalDrawable> drawable = [self.metalLayer nextDrawable];
-    if (!drawable) return nil; // An occluded window can temporarily have no drawable.
+- (id<MTLCommandBuffer>)presentTexture:(id<MTLTexture>)texture drawable:(id<CAMetalDrawable>)drawable
+                                 error:(NSError **)error {
     id<MTLCommandBuffer> commandBuffer = [self.commandQueue commandBuffer];
     if (!commandBuffer) {
         native_error(error, @"Failed to create render command buffer");
@@ -615,10 +614,17 @@ static void texture_mark(void *ptr) {
     if (texture) rb_gc_mark(texture->owner);
 }
 
+static void release_texture(MetacoTextureHandle *texture) {
+    if (!texture->texture) return;
+    CFRelease((CFTypeRef)texture->texture);
+    texture->texture = NULL;
+    rb_gc_adjust_memory_usage(-(ssize_t)texture->byte_length);
+}
+
 static void texture_free(void *ptr) {
     MetacoTextureHandle *texture = ptr;
     if (!texture) return;
-    if (texture->texture) CFRelease((CFTypeRef)texture->texture);
+    release_texture(texture);
     ruby_xfree(texture);
 }
 
@@ -758,6 +764,32 @@ static VALUE submit_without_gvl(VALUE ptr) {
     return Qnil;
 }
 
+typedef struct {
+    void *layer;
+    void *drawable;
+} DrawableRequest;
+
+static void *wait_for_drawable(void *ptr) {
+    DrawableRequest *request = ptr;
+    @autoreleasepool {
+        CAMetalLayer *layer = (__bridge CAMetalLayer *)request->layer;
+        request->drawable = (__bridge_retained void *)[layer nextDrawable];
+    }
+    return NULL;
+}
+
+static VALUE wait_for_drawable_without_gvl(VALUE ptr) {
+    rb_thread_call_without_gvl(wait_for_drawable, (void *)ptr, NULL, NULL);
+    return Qnil;
+}
+
+// nextDrawable blocks until the compositor returns a drawable, for up to a second.
+static id<CAMetalDrawable> next_drawable(CAMetalLayer *layer, int *state) {
+    DrawableRequest request = {(__bridge void *)layer, NULL};
+    rb_protect(wait_for_drawable_without_gvl, (VALUE)&request, state);
+    return (__bridge_transfer id<CAMetalDrawable>)request.drawable;
+}
+
 static void finish_command(id<MTLCommandBuffer> command, int *state, NSError **error) {
     if (!command) return;
     // ponytail: one frame in flight; add buffering only if synchronous presentation limits throughput.
@@ -791,10 +823,14 @@ static VALUE cocoa_present_frame(VALUE value, BOOL compute) {
             native_error(&error, @"Compute shader not compiled");
         } else if (window.useMetal) {
             id<MTLTexture> texture = compute ? window.metalView.outputTexture : window.metalView.texture;
-            id<MTLCommandBuffer> command = [window.metalView presentTexture:texture error:&error];
-            window.metalView.lastCommandBuffer = command;
-            finish_command(command, &state, &error);
-            if (!state) window.metalView.lastCommandBuffer = nil;
+            id<CAMetalDrawable> drawable = next_drawable(window.metalView.metalLayer, &state);
+            // An occluded window can temporarily have no drawable.
+            if (drawable && !state) {
+                id<MTLCommandBuffer> command = [window.metalView presentTexture:texture drawable:drawable error:&error];
+                window.metalView.lastCommandBuffer = command;
+                finish_command(command, &state, &error);
+                if (!state) window.metalView.lastCommandBuffer = nil;
+            }
         } else {
             [window.imageView setNeedsDisplay:YES];
             [window displayIfNeeded];
@@ -876,7 +912,12 @@ static VALUE cocoa_poll_events(VALUE self, VALUE value) {
                                            untilDate:nil
                                               inMode:NSDefaultRunLoopMode
                                              dequeue:YES])) {
-            [NSApp sendEvent:event];
+            // NSApplication discards key releases while Command is held.
+            if (event.type == NSEventTypeKeyUp && event.modifierFlags & NSEventModifierFlagCommand) {
+                [event.window sendEvent:event];
+            } else {
+                [NSApp sendEvent:event];
+            }
         }
         [[NSRunLoop currentRunLoop] runMode:NSDefaultRunLoopMode
                                  beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.001]];
@@ -1049,6 +1090,7 @@ static VALUE cocoa_texture_create_native(VALUE self, VALUE value, VALUE width, V
     RB_GC_GUARD(bytes);
     RB_GC_GUARD(value);
     if (!texture->texture) rb_raise(rb_eRuntimeError, "Failed to allocate Metal texture");
+    rb_gc_adjust_memory_usage((ssize_t)length); // Lets GC see memory held by the GPU.
     return result;
 }
 
@@ -1080,8 +1122,7 @@ static VALUE cocoa_texture_destroy(VALUE self, VALUE value) {
             NSArray *keys = [window.metalView.computeTextures allKeysForObject:metalTexture];
             [window.metalView.computeTextures removeObjectsForKeys:keys];
         }
-        CFRelease((CFTypeRef)texture->texture);
-        texture->texture = NULL;
+        release_texture(texture);
     }
     RB_GC_GUARD(value);
     return Qnil;
