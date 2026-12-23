@@ -332,6 +332,24 @@ class TestNativeRegressions < Test::Unit::TestCase
     assert_native_resources_released
   end
 
+  test "destroyed windows are deallocated after rendering" do
+    handle = window(16, 16, metal: false)
+    Metaco.window_size(handle)
+    Metaco.set_pixels(handle, "\0" * 1024, 16, 16)
+    Metaco.present(handle)
+    Metaco.poll_events(handle)
+    MetacoTest.watch_window(handle)
+    Metaco.window_destroy(handle)
+
+    pump = window(1, 1, metal: false)
+    200.times do
+      break if MetacoTest.watched_window_released?
+      Metaco.poll_events(pump)
+      sleep 0.01
+    end
+    assert_true MetacoTest.watched_window_released?
+  end
+
   def abandon_window
     handle = Metaco.window_create(1, 1, "GC")
     MetacoTest.watch_window(handle)

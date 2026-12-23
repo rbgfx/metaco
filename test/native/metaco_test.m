@@ -213,6 +213,11 @@ static VALUE watched_resources_released(VALUE self) {
     return !window.contentView && !window.metalView && !window.imageView &&
                    !window.bitmapRep && !window.pendingEvents ? Qtrue : Qfalse;
 }
+static VALUE watched_window_released(VALUE self) {
+    BOOL released;
+    @autoreleasepool { released = watched_window == nil; }
+    return released ? Qtrue : Qfalse;
+}
 static VALUE waiting(VALUE self) { return atomic_load(&gpu_waiting) ? Qtrue : Qfalse; }
 
 static VALUE resize_window(VALUE self, VALUE value, VALUE width, VALUE height) {
@@ -299,6 +304,7 @@ void Init_metaco_test(void) {
     rb_define_module_function(support, "read_pixels", read_pixels, 3);
     rb_define_module_function(support, "watch_window", watch_window, 1);
     rb_define_module_function(support, "watched_resources_released?", watched_resources_released, 0);
+    rb_define_module_function(support, "watched_window_released?", watched_window_released, 0);
     rb_define_module_function(support, "gpu_waiting?", waiting, 0);
     rb_define_module_function(support, "resize_window", resize_window, 3);
     rb_define_module_function(support, "post_events", post_events, 1);

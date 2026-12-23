@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Free destroyed windows. Every window that was rendered or measured stayed in memory until the program exited.
 - Make `should_close?` return `true` for every open window after Command-Q.
 - Name the expected and given sizes when `set_pixels` rejects dimensions. The README window example uses `framebuffer_size`; it raised `ArgumentError` on Retina displays.
 - Add `window_set_title` to change the title of an open window.

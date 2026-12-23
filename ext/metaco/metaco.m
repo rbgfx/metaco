@@ -292,7 +292,7 @@ static NSArray<NSString *> *event_modifiers(NSEvent *event) {
                               backing:NSBackingStoreBuffered
                                 defer:NO];
     if (self) {
-        self.releasedWhenClosed = YES;
+        self.releasedWhenClosed = NO; // ARC owns the window, so close must not release it too.
         self.shouldClose = NO;
         self.pendingEvents = [NSMutableArray array];
         self.highDPI = highDPI;
@@ -588,18 +588,26 @@ static BOOL resize_bitmap(MetacoWindow *window, int width, int height, NSError *
 }
 
 static BOOL sync_handle_dimensions(MetacoHandle *handle, NSError **error) {
-    MetacoWindow *window = (__bridge MetacoWindow *)handle->window;
     int logical_width, logical_height, framebuffer_width, framebuffer_height;
-    window_dimensions(window, &logical_width, &logical_height, &framebuffer_width, &framebuffer_height);
-    if (framebuffer_width != handle->width || framebuffer_height != handle->height) {
-        BOOL resized = window.useMetal
-            ? [window.metalView resizeToWidth:framebuffer_width height:framebuffer_height error:error]
-            : resize_bitmap(window, framebuffer_width, framebuffer_height, error);
-        if (!resized) return NO;
-        handle->width = framebuffer_width;
-        handle->height = framebuffer_height;
-        handle->byte_length = pixel_byte_length(framebuffer_width, framebuffer_height);
+    BOOL resized = YES;
+    NSError *resize_error = nil;
+    // Ruby's main thread has no autorelease pool, so AppKit would keep the window until exit.
+    @autoreleasepool {
+        MetacoWindow *window = (__bridge MetacoWindow *)handle->window;
+        window_dimensions(window, &logical_width, &logical_height, &framebuffer_width, &framebuffer_height);
+        if (framebuffer_width != handle->width || framebuffer_height != handle->height) {
+            resized = window.useMetal
+                ? [window.metalView resizeToWidth:framebuffer_width height:framebuffer_height error:&resize_error]
+                : resize_bitmap(window, framebuffer_width, framebuffer_height, &resize_error);
+        }
     }
+    if (!resized) {
+        *error = resize_error;
+        return NO;
+    }
+    handle->width = framebuffer_width;
+    handle->height = framebuffer_height;
+    handle->byte_length = pixel_byte_length(framebuffer_width, framebuffer_height);
     handle->logical_width = logical_width;
     handle->logical_height = logical_height;
     return YES;
