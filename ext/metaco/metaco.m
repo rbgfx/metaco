@@ -280,6 +280,21 @@ static NSCursor *blank_cursor(void) {
     return cursor;
 }
 
+static void end_event_wait(void) {
+    @autoreleasepool {
+        [NSApp postEvent:[NSEvent otherEventWithType:NSEventTypeApplicationDefined
+                                            location:NSZeroPoint
+                                       modifierFlags:0
+                                           timestamp:0
+                                        windowNumber:0
+                                             context:nil
+                                             subtype:0
+                                               data1:0
+                                               data2:0]
+                 atStart:YES];
+    }
+}
+
 @interface MetacoWindow : NSWindow <NSWindowDelegate>
 @property (nonatomic, assign) BOOL shouldClose;
 @property (nonatomic, strong) NSMutableArray *pendingEvents;
@@ -375,6 +390,8 @@ static NSCursor *blank_cursor(void) {
 
         [self setContentSize:NSMakeSize(width, height)];
         [self setAcceptsMouseMovedEvents:YES];
+        [self.imageView unregisterDraggedTypes]; // It would take pictures away from the window.
+        [self registerForDraggedTypes:@[NSPasteboardTypeFileURL]];
         self.initializing = NO;
         [self makeKeyAndOrderFront:nil];
     }
@@ -629,6 +646,31 @@ static NSCursor *blank_cursor(void) {
         @"dy": @(event.scrollingDeltaY * scale),
         @"modifiers": event_modifiers(event)
     }];
+}
+
+- (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)sender {
+    return sender.draggingSourceOperationMask & NSDragOperationCopy;
+}
+
+- (BOOL)performDragOperation:(id<NSDraggingInfo>)sender {
+    NSMutableArray<NSString *> *paths = [NSMutableArray array];
+    for (NSURL *url in [sender.draggingPasteboard readObjectsForClasses:@[[NSURL class]]
+                                                                options:@{NSPasteboardURLReadingFileURLsOnlyKey: @YES}]) {
+        // Finder may pass a reference to the file instead of its path.
+        NSString *path = url.filePathURL.path;
+        if (path) [paths addObject:path];
+    }
+    if (!paths.count) return NO;
+
+    NSPoint location = sender.draggingLocation;
+    [self.pendingEvents addObject:@{
+        @"type": @"file_drop",
+        @"paths": paths,
+        @"x": @(location.x),
+        @"y": @(location.y)
+    }];
+    end_event_wait(); // A drop is not an NSEvent.
+    return YES;
 }
 
 - (void)rightMouseDown:(NSEvent *)event { [self mouseDown:event]; }
@@ -1143,6 +1185,13 @@ static VALUE events_to_ruby(VALUE ptr) {
             rb_hash_aset(hash, ID2SYM(rb_intern("framebuffer_height")),
                          INT2NUM([dict[@"framebuffer_height"] intValue]));
         }
+        if (dict[@"paths"]) {
+            VALUE paths = rb_ary_new();
+            for (__unsafe_unretained NSString *path in dict[@"paths"]) {
+                rb_ary_push(paths, string_to_ruby((VALUE)(__bridge void *)path));
+            }
+            rb_hash_aset(hash, ID2SYM(rb_intern("paths")), paths);
+        }
         if (dict[@"modifiers"]) {
             VALUE modifiers = rb_ary_new();
             for (__unsafe_unretained NSString *modifier in dict[@"modifiers"]) {
@@ -1169,20 +1218,7 @@ static void *wait_for_event(void *ptr) {
 }
 
 // Ruby calls this from another thread to deliver a signal such as Control-C.
-static void stop_waiting_for_event(void *ptr) {
-    @autoreleasepool {
-        [NSApp postEvent:[NSEvent otherEventWithType:NSEventTypeApplicationDefined
-                                            location:NSZeroPoint
-                                       modifierFlags:0
-                                           timestamp:0
-                                        windowNumber:0
-                                             context:nil
-                                             subtype:0
-                                               data1:0
-                                               data2:0]
-                 atStart:YES];
-    }
-}
+static void stop_waiting_for_event(void *ptr) { end_event_wait(); }
 
 static VALUE wait_for_event_without_gvl(VALUE ptr) {
     rb_thread_call_without_gvl(wait_for_event, (void *)ptr, stop_waiting_for_event, NULL);

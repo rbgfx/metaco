@@ -489,6 +489,20 @@ class TestNativeRegressions < Test::Unit::TestCase
     assert_operator events.count { |event| event[:type] == :mouse_move }, :>=, 4
   end
 
+  test "dropped files report their paths and other drops are refused" do
+    handle = window(64, 64, metal: false)
+    drops = -> { Metaco.poll_events(handle, timeout: 0).select { |event| event[:type] == :file_drop } }
+    drops.call
+
+    assert_true MetacoTest.drop_urls(handle, ["file:///tmp/a%20b.png", "file:///tmp/%E3%81%82"], 10.5, 20)
+    assert_equal [{type: :file_drop, paths: ["/tmp/a b.png", "/tmp/あ"], x: 10.5, y: 20.0}], drops.call
+    assert_false MetacoTest.drop_urls(handle, ["https://example.com/a.png"], 0, 0)
+    assert_empty drops.call
+
+    MetacoTest.failure = "no_device"
+    assert_true MetacoTest.drop_urls(window(64, 64, metal: false), ["file:///tmp/a.png"], 0, 0)
+  end
+
   test "resizing updates logical and framebuffer dimensions and pixel storage" do
     MetacoTest.failure = "no_device"
     handle = Metaco.window_create(20, 10, "Resizable", resizable: true, high_dpi: true)

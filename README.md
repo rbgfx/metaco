@@ -227,6 +227,16 @@ Metaco.poll_events(handle).each do |event|
 end
 ```
 
+### File Drop
+
+Every window accepts files and folders that the user drags onto it, for example from Finder. All of them arrive in one `:file_drop` event:
+
+```ruby
+Metaco.poll_events(handle).each do |event|
+  event[:paths].each { |path| puts path } if event[:type] == :file_drop
+end
+```
+
 ## API Reference
 
 ### Window Management
@@ -279,6 +289,7 @@ end
 
   Mouse coordinates are logical points from the bottom-left corner of the window. For a top-left origin use `window_size(handle)[1] - 1 - y`.
 - `:scroll` - Scroll distance in pixels (`:dx`, `:dy`, `:modifiers`). Wheel ticks are scaled by 10; positive `:dy` follows Cocoa's upward convention.
+- `:file_drop` - Files dropped on the window (`:paths`, an array of absolute paths, and the position `:x`, `:y`)
 - `:focus` / `:blur` - Window key focus changed
 - `:resize` - Window size changed (`:width`, `:height`, `:framebuffer_width`, `:framebuffer_height`)
 

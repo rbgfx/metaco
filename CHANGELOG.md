@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Accept files that the user drops on a window, and report their paths in a `:file_drop` event.
+
 ## 0.5.0 - 2026-12-24
 
 - Add `window_set_mouse_captured` to lock the mouse for camera controls, and report the movement in `:mouse_move` events as `:dx` and `:dy`.

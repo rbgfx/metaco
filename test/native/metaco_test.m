@@ -32,16 +32,24 @@ static NSPoint pointer_location;
 static CGPoint pointer_destination;
 static CGError test_associate(boolean_t connected) { pointer_locked = !connected; return kCGErrorSuccess; }
 static CGError test_warp(CGPoint destination) { pointer_destination = destination; return kCGErrorSuccess; }
+// AppKit does not tell which types a window accepts.
+static NSArray<NSPasteboardType> *accepted_drops;
 @interface NSWindow (MetacoTest)
 @property (readonly) NSPoint testPointerLocation;
+- (void)testRegisterForDraggedTypes:(NSArray<NSPasteboardType> *)types;
 @end
 @implementation NSWindow (MetacoTest)
 - (NSPoint)testPointerLocation { return pointer_location; }
+- (void)testRegisterForDraggedTypes:(NSArray<NSPasteboardType> *)types {
+    accepted_drops = types;
+    [self registerForDraggedTypes:types];
+}
 @end
 #define CGAssociateMouseAndMouseCursorPosition test_associate
 #define CGWarpMouseCursorPosition test_warp
 #define mouseLocationOutsideOfEventStream testPointerLocation
 #define generalPasteboard privatePasteboard
+#define registerForDraggedTypes testRegisterForDraggedTypes
 #define MTLCreateSystemDefaultDevice test_device
 #undef rb_utf8_str_new
 #define rb_utf8_str_new test_utf8_string
@@ -50,6 +58,7 @@ static CGError test_warp(CGPoint destination) { pointer_destination = destinatio
 #undef CGWarpMouseCursorPosition
 #undef mouseLocationOutsideOfEventStream
 #undef generalPasteboard
+#undef registerForDraggedTypes
 #undef MTLCreateSystemDefaultDevice
 #undef rb_utf8_str_new
 
@@ -374,6 +383,40 @@ static VALUE copy_color(VALUE self) {
     return Qnil;
 }
 
+@interface TestDrag : NSObject
+@property (strong) NSPasteboard *draggingPasteboard;
+@property NSPoint draggingLocation;
+@property NSDragOperation draggingSourceOperationMask;
+@end
+@implementation TestDrag
+@end
+
+// Drops URLs on a window the way AppKit does, without the mouse or the drag pasteboard of the user.
+static VALUE drop_urls(VALUE self, VALUE value, VALUE urls, VALUE x, VALUE y) {
+    MetacoHandle *handle = get_handle(value, NO);
+    BOOL accepted;
+    @autoreleasepool {
+        TestDrag *drag = [TestDrag new];
+        drag.draggingPasteboard = [NSPasteboard pasteboardWithUniqueName];
+        drag.draggingLocation = NSMakePoint(NUM2DBL(x), NUM2DBL(y));
+        drag.draggingSourceOperationMask = NSDragOperationEvery;
+        NSMutableArray<NSURL *> *objects = [NSMutableArray array];
+        for (long i = 0; i < RARRAY_LEN(urls); i++) {
+            VALUE url = rb_ary_entry(urls, i);
+            [objects addObject:[NSURL URLWithString:@(StringValueCStr(url))]];
+        }
+        [drag.draggingPasteboard writeObjects:objects];
+        MetacoWindow *window = (__bridge MetacoWindow *)handle->window;
+        accepted = [accepted_drops containsObject:NSPasteboardTypeFileURL] &&
+            window.contentView.registeredDraggedTypes.count == 0 &&
+            [window draggingEntered:(id<NSDraggingInfo>)drag] == NSDragOperationCopy &&
+            [window performDragOperation:(id<NSDraggingInfo>)drag];
+        [drag.draggingPasteboard releaseGlobally];
+    }
+    RB_GC_GUARD(value);
+    return accepted ? Qtrue : Qfalse;
+}
+
 static VALUE release_clipboard(VALUE self) {
     @autoreleasepool { [NSPasteboard.privatePasteboard releaseGlobally]; }
     return Qnil;
@@ -445,5 +488,6 @@ void Init_metaco_test(void) {
     rb_define_module_function(support, "move_mouse", move_mouse, 3);
     rb_define_module_function(support, "post_key", post_key, 5);
     rb_define_module_function(support, "copy_color", copy_color, 0);
+    rb_define_module_function(support, "drop_urls", drop_urls, 4);
     rb_define_module_function(support, "release_clipboard", release_clipboard, 0);
 }
