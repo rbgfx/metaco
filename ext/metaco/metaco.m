@@ -1097,18 +1097,65 @@ static VALUE events_to_ruby(VALUE ptr) {
     return events;
 }
 
-static VALUE cocoa_poll_events(VALUE self, VALUE value) {
+static void *wait_for_event(void *ptr) {
+    double timeout = *(double *)ptr;
+    @autoreleasepool {
+        // NSDate cannot hold an infinite interval, and a longer wait than 30 years makes no difference.
+        NSDate *deadline = timeout < 1e9 ? [NSDate dateWithTimeIntervalSinceNow:timeout] : NSDate.distantFuture;
+        [NSApp nextEventMatchingMask:NSEventMaskAny
+                           untilDate:deadline
+                              inMode:NSDefaultRunLoopMode
+                             dequeue:NO];
+    }
+    return NULL;
+}
+
+// Ruby calls this from another thread to deliver a signal such as Control-C.
+static void stop_waiting_for_event(void *ptr) {
+    @autoreleasepool {
+        [NSApp postEvent:[NSEvent otherEventWithType:NSEventTypeApplicationDefined
+                                            location:NSZeroPoint
+                                       modifierFlags:0
+                                           timestamp:0
+                                        windowNumber:0
+                                             context:nil
+                                             subtype:0
+                                               data1:0
+                                               data2:0]
+                 atStart:YES];
+    }
+}
+
+static VALUE wait_for_event_without_gvl(VALUE ptr) {
+    rb_thread_call_without_gvl(wait_for_event, (void *)ptr, stop_waiting_for_event, NULL);
+    return Qnil;
+}
+
+static VALUE cocoa_poll_events(int argc, VALUE *argv, VALUE self) {
+    VALUE value, keywords;
+    rb_scan_args(argc, argv, "1:", &value, &keywords);
+    double timeout = 0.001;
+    if (!NIL_P(keywords)) {
+        ID name = rb_intern("timeout");
+        VALUE given = Qundef;
+        rb_get_kwargs(keywords, &name, 0, 1, &given);
+        if (given != Qundef) timeout = NIL_P(given) ? HUGE_VAL : NUM2DBL(given);
+        if (!(timeout >= 0)) rb_raise(rb_eArgError, "timeout must not be negative");
+    }
     MetacoHandle *handle = get_handle(value, NO);
     int state = 0;
-    VALUE events;
+    VALUE events = Qnil;
     handle->busy = YES;
     @autoreleasepool {
         MetacoWindow *window = (__bridge MetacoWindow *)handle->window;
+        if (timeout > 0 && window.pendingEvents.count == 0 && !window.shouldClose) {
+            rb_protect(wait_for_event_without_gvl, (VALUE)&timeout, &state);
+        }
         NSEvent *event;
-        while ((event = [NSApp nextEventMatchingMask:NSEventMaskAny
+        while (!state && (event = [NSApp nextEventMatchingMask:NSEventMaskAny
                                            untilDate:nil
-                                              inMode:NSDefaultRunLoopMode
-                                             dequeue:YES])) {
+                                                  inMode:NSDefaultRunLoopMode
+                                                 dequeue:YES])) {
             // NSApplication discards key releases while Command is held.
             if (event.type == NSEventTypeKeyUp && event.modifierFlags & NSEventModifierFlagCommand) {
                 [event.window sendEvent:event];
@@ -1117,9 +1164,9 @@ static VALUE cocoa_poll_events(VALUE self, VALUE value) {
             }
         }
         [[NSRunLoop currentRunLoop] runMode:NSDefaultRunLoopMode
-                                 beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.001]];
+                                 beforeDate:NSDate.distantPast];
         [NSApp updateWindows];
-        events = rb_protect(events_to_ruby, (VALUE)(__bridge void *)window.pendingEvents, &state);
+        if (!state) events = rb_protect(events_to_ruby, (VALUE)(__bridge void *)window.pendingEvents, &state);
         if (!state) [window.pendingEvents removeAllObjects];
     }
     handle->busy = NO;
@@ -1432,7 +1479,7 @@ void Init_metaco(void) {
     rb_define_module_function(mMetaco, "window_fullscreen?", cocoa_window_fullscreen, 1);
     rb_define_module_function(mMetaco, "set_pixels", cocoa_set_pixels, 4);
     rb_define_module_function(mMetaco, "present", cocoa_present, 1);
-    rb_define_module_function(mMetaco, "poll_events", cocoa_poll_events, 1);
+    rb_define_module_function(mMetaco, "poll_events", cocoa_poll_events, -1);
     rb_define_module_function(mMetaco, "should_close?", cocoa_should_close, 1);
 
     // Compute shader functions

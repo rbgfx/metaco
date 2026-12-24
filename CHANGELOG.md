@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add `timeout:` to `poll_events`. A program that draws only after input can wait for the next event without using the CPU, and `timeout: 0` returns at once, which saves the usual wait of 1 ms per frame.
+- Return from `poll_events` as soon as an event arrives. It waited 1 ms even when events were pending.
+- Add RBS signatures.
 - Add `window_set_fullscreen` and `window_fullscreen?` to switch a window between its frame and the whole screen.
 - Add `window_set_cursor_visible` to hide the mouse cursor over a window.
 - Give the focus to the next window when the focused one is destroyed. The remaining windows received no key events until the user clicked one.

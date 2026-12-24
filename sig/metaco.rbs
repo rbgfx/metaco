@@ -1,0 +1,37 @@
+module Metaco
+  VERSION: String
+
+  type event = Hash[Symbol, untyped]
+
+  class Window
+  end
+
+  class Texture
+  end
+
+  def self?.init: () -> nil
+  def self?.window_create: (Integer width, Integer height, String title, ?resizable: boolish, ?high_dpi: boolish) -> Window
+  def self?.window_destroy: (Window handle) -> nil
+  def self?.window_set_title: (Window handle, String title) -> nil
+  def self?.window_set_fullscreen: (Window handle, boolish fullscreen) -> nil
+  def self?.window_fullscreen?: (Window handle) -> bool
+  def self?.window_set_cursor_visible: (Window handle, boolish visible) -> nil
+  def self?.window_size: (Window handle) -> [Integer, Integer]
+  def self?.framebuffer_size: (Window handle) -> [Integer, Integer]
+  def self?.should_close?: (Window handle) -> bool
+  def self?.poll_events: (Window handle, ?timeout: Numeric?) -> Array[event]
+
+  def self?.set_pixels: (Window handle, String buffer, Integer width, Integer height) -> nil
+  def self.read_pixels: (Window handle, ?source: :compute | :set_pixels) -> String
+  def self?.present: (Window handle) -> nil
+
+  def self?.metal_compute_available?: (Window handle) -> bool
+  def self?.compile_compute_shader: (Window handle, String msl_source) -> nil
+  def self?.dispatch_compute: (Window handle, String uniforms) -> nil
+  def self?.present_compute: (Window handle) -> nil
+  def self?.has_compute_shader?: (Window handle) -> bool
+  def self.texture_create: (Window handle, Integer width, Integer height, String bytes, ?filter: :linear, ?wrap: :clamp) -> Texture
+  def self?.texture_update: (Texture texture, String bytes) -> nil
+  def self?.texture_destroy: (Texture texture) -> nil
+  def self?.bind_compute_texture: (Window handle, Integer index, Texture texture) -> nil
+end

@@ -54,7 +54,7 @@ else
       raise LoadError, "Metaco is only available on macOS"
     end
 
-    def self.poll_events(_handle)
+    def self.poll_events(_handle, timeout: 0.001)
       raise LoadError, "Metaco is only available on macOS"
     end
 

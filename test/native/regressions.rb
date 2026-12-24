@@ -231,6 +231,51 @@ class TestNativeRegressions < Test::Unit::TestCase
     assert_equal [{type: :key_release, key: 7, modifiers: [:command]}], keys(handle)
   end
 
+  def seconds
+    start = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    yield
+    Process.clock_gettime(Process::CLOCK_MONOTONIC) - start
+  end
+
+  test "poll_events waits for an event while other threads run" do
+    handle = window(64, 64, metal: false)
+    keys(handle)
+    ticks = 0
+    worker = Thread.new { loop { sleep 0.01; ticks += 1 } }
+    # Events of macOS can end single waits early.
+    assert_operator seconds { 20.times { Metaco.poll_events(handle, timeout: 0.05) } }, :>, 0.1
+    assert_operator ticks, :>, 2
+
+    MetacoTest.post_key(handle, KEY_UP, 7, 0, false)
+    events = nil
+    assert_operator seconds { events = 20.times.lazy.map { Metaco.poll_events(handle, timeout: 5) }.find(&:any?) }, :<, 4
+    assert_equal [{type: :key_release, key: 7, modifiers: []}], events
+  ensure
+    worker&.kill
+  end
+
+  test "poll_events does not wait for a window with pending events or a close request" do
+    handle = window(64, 64, metal: false)
+    keys(handle)
+    MetacoTest.post_events(handle)
+    assert_operator seconds { assert_not_empty Metaco.poll_events(handle, timeout: nil) }, :<, 4
+    MetacoTest.post_key(handle, KEY_DOWN, 12, COMMAND, false)
+    keys(handle)
+    assert_true Metaco.should_close?(handle)
+    assert_operator seconds { Metaco.poll_events(handle, timeout: nil) }, :<, 4
+  end
+
+  test "an interrupt ends the wait for events and keeps the window usable" do
+    handle = window(64, 64, metal: false)
+    keys(handle)
+    worker = Thread.new { sleep 0.1; Thread.main.raise Interrupt, "test interrupt" }
+    assert_raise(Interrupt) { loop { Metaco.poll_events(handle, timeout: nil) } }
+    assert_kind_of Array, Metaco.poll_events(handle, timeout: 0)
+    [-1, Float::NAN].each { |timeout| assert_raise(ArgumentError) { Metaco.poll_events(handle, timeout: timeout) } }
+    assert_raise(TypeError) { Metaco.poll_events(handle, timeout: "1") }
+  ensure
+    worker&.join
+  end
   test "Command-Q asks every window to close and is still reported" do
     handles = [window(64, 64, metal: false), window(64, 64, metal: false)]
     keys(handles.first)

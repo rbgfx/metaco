@@ -127,6 +127,29 @@ end
 Metaco.window_destroy(handle)
 ```
 
+### Waiting for Events
+
+A viewer or an editor draws only after something happens. Pass `timeout:` to sleep until the next event instead of drawing the same frame again:
+
+```ruby
+require "metaco"
+
+Metaco.init
+handle = Metaco.window_create(400, 300, "Click to change the color")
+color = "\x10\x18\x27\xFF".b
+
+until Metaco.should_close?(handle)
+  width, height = Metaco.framebuffer_size(handle)
+  Metaco.set_pixels(handle, color * (width * height), width, height)
+  Metaco.present(handle)
+
+  events = Metaco.poll_events(handle, timeout: 1)
+  color = Random.bytes(3) + "\xFF".b if events.any? { |event| event[:type] == :mouse_press }
+end
+
+Metaco.window_destroy(handle)
+```
+
 ### Full Screen and Cursor
 
 Press F to switch between the window and the whole screen, and close the window or press Command-Q to quit:
@@ -171,7 +194,7 @@ The close button and Command-Q make `should_close?` return `true`; Command-Q doe
 | `window_fullscreen?(handle)` | Check if the window is in full screen, including with the green title bar button |
 | `window_set_cursor_visible(handle, visible)` | Show or hide the mouse cursor while it is over the content of the window and the window has focus |
 | `should_close?(handle)` | Check if window should close |
-| `poll_events(handle)` | Poll and return pending events |
+| `poll_events(handle, timeout: 0.001)` | Return pending events, or wait up to `timeout` seconds for one |
 | `window_size(handle)` | Return the current logical `[width, height]` |
 | `framebuffer_size(handle)` | Return the current drawable pixel `[width, height]` |
 
@@ -216,6 +239,7 @@ Key and mouse events include `:modifiers`, an array of `:shift`, `:control`, `:o
 ### API contracts
 
 - Call `init` before creating windows. All native APIs must run on the process's main thread; worker-thread calls raise `ThreadError`. Waits for GPU completion and for the compositor release Ruby's GVL.
+- `poll_events` waits only when nothing is pending. `timeout: 0` never waits, and `timeout: nil` waits without a limit. The wait releases the GVL and ends on Control-C. It also ends for events of other windows and of macOS itself, so the array can be empty before the time is up.
 - Handles are opaque `Metaco::Window` objects, replacing the integer pointers returned by 0.1.0. Pass them unchanged to Metaco methods. A closed handle raises `ArgumentError` on operations other than `window_destroy`; unrelated objects raise `TypeError`.
 - Release windows in an `ensure` block. GC also schedules AppKit cleanup on the main thread when necessary and releases abandoned window resources; `poll_events` services this queue.
 - Width and height must be between 1 and 16,384. `resizable:` is false by default. `window_size` reports logical points; `framebuffer_size` reports drawable pixels, including the backing scale when `high_dpi: true`. `set_pixels` requires the current framebuffer dimensions and at least `width * height * 4` bytes of row-major RGBA data, with unpremultiplied alpha. Extra trailing bytes are ignored. Invalid dimensions or short buffers raise `ArgumentError`.
@@ -225,7 +249,7 @@ Key and mouse events include `:modifiers`, an array of `:shift`, `:control`, `:o
 - Failed compilation preserves the previous shader and its resources. Dispatch and compute presentation require a compiled shader. GPU command failures raise `RuntimeError` after native resources have been cleaned up.
 - Dispatch covers exactly the window's pixels. Threadgroup dimensions may vary by pipeline and image width; shaders must not assume a fixed group size. The example's bounds check also makes it safe with other dispatch implementations.
 - `read_pixels` copies the selected texture into CPU-visible memory before returning. It requires an open window and a completed render. GPU readback has not been verified on a Metal device in headless CI.
-- Textures belong to the window that created them. Uploads require exactly `width * height * 4` RGBA8 bytes. Input textures use linear sampling and clamp addressing; other options raise `ArgumentError`. Destroyed textures cannot be updated or bound.
+- Textures belong to the window that created them. Uploads require exactly `width * height * 4` RGBA8 bytes. The shader chooses how to sample them, as in `constexpr sampler s(filter::nearest, address::repeat)`; `filter:` and `wrap:` accept only their default values. Destroyed textures cannot be updated or bound.
 - Presentation is synchronous so pixel uploads cannot overwrite an in-flight frame. An occluded window may have no drawable, in which case presentation is skipped. Rendering resource allocation failures select the bitmap fallback; compute availability then returns `false`.
 - On unsupported platforms both compute availability queries return `false`, and other APIs raise `LoadError`. On macOS, native extension loading errors retain their original diagnostics.
 
@@ -246,8 +270,6 @@ METACO_REQUIRE_METAL=1 MTL_DEBUG_LAYER=1 MTL_SHADER_VALIDATION=1 bundle exec rak
 ```
 
 The test task includes a separate native test extension for GPU pixel readback, allocation and command failure injection, Unicode input, and GC/exception cleanup. These helpers are excluded from the gem. CI runs window and bitmap tests on macOS even when Metal is unavailable; only GPU-specific tests are omitted in that case. Set `METACO_SKIP_GUI=1` explicitly for a session without WindowServer. Argument and fallback tests still run.
-
-The optional `run_metal` workflow-dispatch input runs the same suite with mandatory GPU execution on a self-hosted runner labeled `macOS` and `metal`. It requires a logged-in GUI session and a Metal device.
 
 ## Contributing
 
