@@ -17,8 +17,6 @@ end
 
 desc "Run native regression tests with GPU readback and fault injection"
 task :test_native do
-  next unless RUBY_PLATFORM.include?("darwin")
-
   build_dir = File.expand_path("tmp/native/#{RUBY_PLATFORM}/#{RUBY_VERSION}", __dir__)
   mkdir_p build_dir
   Dir.chdir(build_dir) do
@@ -28,6 +26,6 @@ task :test_native do
   ruby "-I#{build_dir}", "test/native/regressions.rb"
 end
 
-task test: [:compile, :test_native]
+task test: [:compile, :test_native] if RUBY_PLATFORM.include?("darwin")
 task default: :test
 task verify: :test

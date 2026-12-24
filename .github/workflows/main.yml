@@ -15,27 +15,71 @@ concurrency:
 
 jobs:
   test:
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
         ruby: ['3.1', '3.2', '3.3', '3.4', '4.0']
-    defaults:
-      run:
-        working-directory: main
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          path: main
           persist-credentials: false
       - uses: ruby/setup-ruby@7eaac3fe3108dfb746bef3a3c1a21344d57923c7 # v1.348.0
         with:
           ruby-version: ${{ matrix.ruby }}
           bundler: default
           bundler-cache: true
-          working-directory: main
       - name: Run verification
         run: bundle exec rake verify
+
+  # macOS runners are scarce, so a single one tests every Ruby version.
+  macos:
+    name: macOS
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ruby/setup-ruby@7eaac3fe3108dfb746bef3a3c1a21344d57923c7 # v1.348.0
+        with:
+          ruby-version: '3.1'
+          bundler: default
+      - name: Test with Ruby 3.1
+        run: rm -f Gemfile.lock && bundle install && bundle exec rake verify
+      - uses: ruby/setup-ruby@7eaac3fe3108dfb746bef3a3c1a21344d57923c7 # v1.348.0
+        if: ${{ !cancelled() }}
+        with:
+          ruby-version: '3.2'
+          bundler: default
+      - name: Test with Ruby 3.2
+        if: ${{ !cancelled() }}
+        run: rm -f Gemfile.lock && bundle install && bundle exec rake verify
+      - uses: ruby/setup-ruby@7eaac3fe3108dfb746bef3a3c1a21344d57923c7 # v1.348.0
+        if: ${{ !cancelled() }}
+        with:
+          ruby-version: '3.3'
+          bundler: default
+      - name: Test with Ruby 3.3
+        if: ${{ !cancelled() }}
+        run: rm -f Gemfile.lock && bundle install && bundle exec rake verify
+      - uses: ruby/setup-ruby@7eaac3fe3108dfb746bef3a3c1a21344d57923c7 # v1.348.0
+        if: ${{ !cancelled() }}
+        with:
+          ruby-version: '3.4'
+          bundler: default
+      - name: Test with Ruby 3.4
+        if: ${{ !cancelled() }}
+        run: rm -f Gemfile.lock && bundle install && bundle exec rake verify
+      - uses: ruby/setup-ruby@7eaac3fe3108dfb746bef3a3c1a21344d57923c7 # v1.348.0
+        if: ${{ !cancelled() }}
+        with:
+          ruby-version: '4.0'
+          bundler: default
+      - name: Test with Ruby 4.0
+        if: ${{ !cancelled() }}
+        run: rm -f Gemfile.lock && bundle install && bundle exec rake verify
 
   package:
     name: Strict gem build
