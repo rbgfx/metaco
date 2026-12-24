@@ -377,12 +377,13 @@ class TestNativeRegressions < Test::Unit::TestCase
   test "closing the focused window focuses the next one" do
     handle = window(320, 240, metal: false)
     top = window(320, 240, metal: false)
-    focused = -> { Metaco.poll_events(top).any? { |event| event[:type] == :focus } }
+    # Another application can take the focus back at once.
+    focused = -> { Metaco.poll_events(top).map { |event| event[:type] }.grep(/focus|blur/).last == :focus }
     omit "The application cannot become active" unless 100.times.any? { sleep 0.01; focused.call }
     Metaco.poll_events(handle)
 
     Metaco.window_destroy(top)
-    assert_equal [:focus], Metaco.poll_events(handle).map { |event| event[:type] }
+    assert_include Metaco.poll_events(handle).map { |event| event[:type] }, :focus
   end
 
   test "unreferenced textures are collected before they exhaust memory" do
