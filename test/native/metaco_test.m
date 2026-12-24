@@ -15,10 +15,23 @@ static TestFailure test_failure;
 static atomic_bool gpu_waiting;
 static id<MTLDevice> test_device(void);
 static VALUE test_utf8_string(const char *bytes, long length);
+// Tests must neither read nor replace what the user copied.
+@interface NSPasteboard (MetacoTest)
+@property (class, readonly) NSPasteboard *privatePasteboard;
+@end
+@implementation NSPasteboard (MetacoTest)
++ (NSPasteboard *)privatePasteboard {
+    static NSPasteboard *pasteboard;
+    if (!pasteboard) pasteboard = [NSPasteboard pasteboardWithUniqueName];
+    return pasteboard;
+}
+@end
+#define generalPasteboard privatePasteboard
 #define MTLCreateSystemDefaultDevice test_device
 #undef rb_utf8_str_new
 #define rb_utf8_str_new test_utf8_string
 #include "../../ext/metaco/metaco.m"
+#undef generalPasteboard
 #undef MTLCreateSystemDefaultDevice
 #undef rb_utf8_str_new
 
@@ -290,6 +303,19 @@ static VALUE arrow_cursor(VALUE self) {
     return NSCursor.currentCursor == NSCursor.arrowCursor ? Qtrue : Qfalse;
 }
 
+static VALUE copy_color(VALUE self) {
+    @autoreleasepool {
+        [NSPasteboard.privatePasteboard clearContents];
+        [NSPasteboard.privatePasteboard writeObjects:@[NSColor.redColor]];
+    }
+    return Qnil;
+}
+
+static VALUE release_clipboard(VALUE self) {
+    @autoreleasepool { [NSPasteboard.privatePasteboard releaseGlobally]; }
+    return Qnil;
+}
+
 static VALUE post_events(VALUE self, VALUE value) {
     MetacoHandle *handle = get_handle(value, NO);
     @autoreleasepool {
@@ -350,4 +376,6 @@ void Init_metaco_test(void) {
     rb_define_module_function(support, "cursor_hidden?", cursor_hidden, 1);
     rb_define_module_function(support, "arrow_cursor?", arrow_cursor, 0);
     rb_define_module_function(support, "post_key", post_key, 5);
+    rb_define_module_function(support, "copy_color", copy_color, 0);
+    rb_define_module_function(support, "release_clipboard", release_clipboard, 0);
 }

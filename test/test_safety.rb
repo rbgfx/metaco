@@ -36,6 +36,8 @@ class TestSafety < Test::Unit::TestCase
     Thread.new do
       assert_raise(ThreadError) { Metaco.init }
       assert_raise(ThreadError) { Metaco.window_create(1, 1, "Invalid") }
+      assert_raise(ThreadError) { Metaco.clipboard_text }
+      assert_raise(ThreadError) { Metaco.clipboard_text = "Invalid" }
       OPERATIONS.each do |method, args|
         assert_raise(ThreadError) { Metaco.public_send(method, nil, *args) }
       end
@@ -52,7 +54,7 @@ class TestSafety < Test::Unit::TestCase
       methods = {init: [], window_create: [1, 1, ""], window_destroy: [nil], window_set_title: [nil, ""],
                  window_set_cursor_visible: [nil, true], window_set_fullscreen: [nil, true], window_fullscreen?: [nil],
                  set_pixels: [nil, "", 1, 1], present: [nil], poll_events: [nil],
-                 should_close?: [nil], compile_compute_shader: [nil, ""],
+                 clipboard_text: [], :clipboard_text= => [""], should_close?: [nil], compile_compute_shader: [nil, ""],
                  dispatch_compute: [nil, ""], present_compute: [nil]}
       methods.each do |name, args|
         begin

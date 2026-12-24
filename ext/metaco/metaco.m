@@ -1186,6 +1186,39 @@ static VALUE cocoa_should_close(VALUE self, VALUE value) {
     return result ? Qtrue : Qfalse;
 }
 
+static VALUE cocoa_clipboard_text(VALUE self) {
+    require_main_thread();
+    VALUE result = Qnil;
+    int state = 0;
+    @autoreleasepool {
+        NSString *text = [NSPasteboard.generalPasteboard stringForType:NSPasteboardTypeString];
+        if (text) result = rb_protect(string_to_ruby, (VALUE)(__bridge void *)text, &state);
+    }
+    if (state) rb_jump_tag(state);
+    return result;
+}
+
+static VALUE cocoa_set_clipboard_text(VALUE self, VALUE value) {
+    require_main_thread();
+    Check_Type(value, T_STRING);
+    BOOL valid_text, written = NO;
+    @autoreleasepool {
+        NSString *text = [[NSString alloc] initWithBytes:RSTRING_PTR(value)
+                                                length:RSTRING_LEN(value)
+                                              encoding:NSUTF8StringEncoding];
+        valid_text = text != nil;
+        if (valid_text) {
+            NSPasteboard *pasteboard = NSPasteboard.generalPasteboard;
+            [pasteboard clearContents];
+            written = [pasteboard setString:text forType:NSPasteboardTypeString];
+        }
+    }
+    RB_GC_GUARD(value);
+    if (!valid_text) rb_raise(rb_eArgError, "Clipboard text must contain valid UTF-8");
+    if (!written) rb_raise(rb_eRuntimeError, "Failed to write to the clipboard");
+    return Qnil;
+}
+
 static VALUE cocoa_metal_compute_available(VALUE self, VALUE value) {
     MetacoHandle *handle = get_handle(value, NO);
     BOOL result;
@@ -1481,6 +1514,8 @@ void Init_metaco(void) {
     rb_define_module_function(mMetaco, "present", cocoa_present, 1);
     rb_define_module_function(mMetaco, "poll_events", cocoa_poll_events, -1);
     rb_define_module_function(mMetaco, "should_close?", cocoa_should_close, 1);
+    rb_define_module_function(mMetaco, "clipboard_text", cocoa_clipboard_text, 0);
+    rb_define_module_function(mMetaco, "clipboard_text=", cocoa_set_clipboard_text, 1);
 
     // Compute shader functions
     rb_define_module_function(mMetaco, "metal_compute_available?", cocoa_metal_compute_available, 1);

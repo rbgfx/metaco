@@ -480,3 +480,28 @@ class TestNativeRegressions < Test::Unit::TestCase
     assert_native_resources_released
   end
 end
+
+class TestNativeClipboard < Test::Unit::TestCase
+  teardown { MetacoTest.failure = "none" }
+
+  # The private pasteboard of the test extension needs no window, so this also runs without a GUI session.
+  test "clipboard keeps text, reports other contents as nil, and survives rejected texts" do
+    assert_nil Metaco.clipboard_text
+    ["あ🎮a\0b\n", ""].each do |text|
+      Metaco.clipboard_text = text
+      assert_equal text, Metaco.clipboard_text
+      assert_equal Encoding::UTF_8, Metaco.clipboard_text.encoding
+    end
+    Metaco.clipboard_text = "kept"
+    assert_raise(ArgumentError) { Metaco.clipboard_text = "\xFF" }
+    [nil, 1, :text].each { |value| assert_raise(TypeError) { Metaco.clipboard_text = value } }
+    assert_equal "kept", Metaco.clipboard_text
+    MetacoTest.failure = "event"
+    assert_raise(RuntimeError) { Metaco.clipboard_text }
+    MetacoTest.failure = "none"
+    MetacoTest.copy_color
+    assert_nil Metaco.clipboard_text
+  ensure
+    MetacoTest.release_clipboard
+  end
+end

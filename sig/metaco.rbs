@@ -20,6 +20,8 @@ module Metaco
   def self?.framebuffer_size: (Window handle) -> [Integer, Integer]
   def self?.should_close?: (Window handle) -> bool
   def self?.poll_events: (Window handle, ?timeout: Numeric?) -> Array[event]
+  def self?.clipboard_text: () -> String?
+  def self?.clipboard_text=: (String text) -> void
 
   def self?.set_pixels: (Window handle, String buffer, Integer width, Integer height) -> nil
   def self.read_pixels: (Window handle, ?source: :compute | :set_pixels) -> String

@@ -180,6 +180,19 @@ The framebuffer size changes with the switch, so read `framebuffer_size` for eve
 
 The close button and Command-Q make `should_close?` return `true`; Command-Q does so for every open window.
 
+### Clipboard
+
+`clipboard_text` returns the text that the user copied in any application, and `clipboard_text=` copies text. Neither needs a window. This copies the time with Command-C and prints the clipboard with Command-V:
+
+```ruby
+Metaco.poll_events(handle).each do |event|
+  next unless event[:type] == :key_press && event[:modifiers].include?(:command)
+
+  Metaco.clipboard_text = Time.now.to_s if event[:char] == "c"
+  puts Metaco.clipboard_text if event[:char] == "v"
+end
+```
+
 ## API Reference
 
 ### Window Management
@@ -195,6 +208,8 @@ The close button and Command-Q make `should_close?` return `true`; Command-Q doe
 | `window_set_cursor_visible(handle, visible)` | Show or hide the mouse cursor while it is over the content of the window and the window has focus |
 | `should_close?(handle)` | Check if window should close |
 | `poll_events(handle, timeout: 0.001)` | Return pending events, or wait up to `timeout` seconds for one |
+| `clipboard_text` | Return the text on the clipboard, or `nil` if it holds no text |
+| `clipboard_text = text` | Replace the clipboard with a text |
 | `window_size(handle)` | Return the current logical `[width, height]` |
 | `framebuffer_size(handle)` | Return the current drawable pixel `[width, height]` |
 
@@ -241,10 +256,11 @@ Key and mouse events include `:modifiers`, an array of `:shift`, `:control`, `:o
 - Call `init` before creating windows. All native APIs must run on the process's main thread; worker-thread calls raise `ThreadError`. Waits for GPU completion and for the compositor release Ruby's GVL.
 - `poll_events` waits only when nothing is pending. `timeout: 0` never waits, and `timeout: nil` waits without a limit. The wait releases the GVL and ends on Control-C. It also ends for events of other windows and of macOS itself, so the array can be empty before the time is up.
 - Handles are opaque `Metaco::Window` objects, replacing the integer pointers returned by 0.1.0. Pass them unchanged to Metaco methods. A closed handle raises `ArgumentError` on operations other than `window_destroy`; unrelated objects raise `TypeError`.
+- macOS may ask the user for permission when `clipboard_text` reads text that another application copied.
 - Release windows in an `ensure` block. GC also schedules AppKit cleanup on the main thread when necessary and releases abandoned window resources; `poll_events` services this queue.
 - Width and height must be between 1 and 16,384. `resizable:` is false by default. `window_size` reports logical points; `framebuffer_size` reports drawable pixels, including the backing scale when `high_dpi: true`. `set_pixels` requires the current framebuffer dimensions and at least `width * height * 4` bytes of row-major RGBA data, with unpremultiplied alpha. Extra trailing bytes are ignored. Invalid dimensions or short buffers raise `ArgumentError`.
 - `window_set_fullscreen` switches at once and works for windows that are not resizable. The window covers the menu bar and the Dock while it has focus. A window that entered full screen with the green title bar button leaves it with the animation of macOS, so call `poll_events` until `window_fullscreen?` returns `false`.
-- Titles and shader sources must contain valid UTF-8. Key event `:char` strings use UTF-8 and preserve embedded NUL characters. Mouse buttons are numbered 0 (left), 1 (right), and 2 (middle); dragging produces `:mouse_move` events.
+- Titles, clipboard texts, and shader sources must contain valid UTF-8. Key event `:char` strings use UTF-8 and preserve embedded NUL characters. Mouse buttons are numbered 0 (left), 1 (right), and 2 (middle); dragging produces `:mouse_move` events.
 - Compute shaders use the entry point `compute_shader`, output texture 0, and a uniform buffer at index 0. Uniforms may contain 0–256 bytes; remaining bytes are zeroed on every dispatch. Larger inputs raise `ArgumentError`. Shader uniform structures must fit within 256 bytes.
 - Failed compilation preserves the previous shader and its resources. Dispatch and compute presentation require a compiled shader. GPU command failures raise `RuntimeError` after native resources have been cleaned up.
 - Dispatch covers exactly the window's pixels. Threadgroup dimensions may vary by pipeline and image width; shaders must not assume a fixed group size. The example's bounds check also makes it safe with other dispatch implementations.

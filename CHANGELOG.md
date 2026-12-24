@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Add `clipboard_text` and `clipboard_text=` to paste and copy text.
+
 ## 0.4.0 - 2026-12-24
 
 - Add `timeout:` to `poll_events`. A program that draws only after input can wait for the next event without using the CPU, and `timeout: 0` returns at once, which saves the usual wait of 1 ms per frame.

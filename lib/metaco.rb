@@ -62,6 +62,14 @@ else
       raise LoadError, "Metaco is only available on macOS"
     end
 
+    def self.clipboard_text
+      raise LoadError, "Metaco is only available on macOS"
+    end
+
+    def self.clipboard_text=(_text)
+      raise LoadError, "Metaco is only available on macOS"
+    end
+
     def self.metal_compute_available?(_handle)
       false
     end
