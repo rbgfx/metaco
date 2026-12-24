@@ -290,6 +290,10 @@ static NSCursor *blank_cursor(void) {
 @property (nonatomic, assign) int initialHeight;
 @property (nonatomic, assign) BOOL initializing;
 @property (nonatomic, assign) BOOL hasResized;
+@property (nonatomic, assign) BOOL cursorHidden;
+@property (nonatomic, assign) BOOL mouseCaptured;
+@property (nonatomic, assign) BOOL pointerLocked; // Only a captured window with focus locks the pointer.
+@property (nonatomic, assign) BOOL skipsMovement;
 @property (nonatomic, strong) NSTrackingArea *hiddenCursorArea;
 @property (nonatomic, assign) BOOL borderlessFullscreen;
 @property (nonatomic, assign) BOOL nativeFullscreen; // Entered with the green title bar button.
@@ -384,16 +388,49 @@ static NSCursor *blank_cursor(void) {
 
 - (void)windowDidBecomeKey:(NSNotification *)notification {
     [self updateFullscreenLevel];
+    [self lockPointer:self.mouseCaptured];
     [self updateCursor];
     [self.pendingEvents addObject:@{@"type": @"focus"}];
 }
 
 - (void)windowDidResignKey:(NSNotification *)notification {
     [self updateFullscreenLevel];
+    [self lockPointer:NO];
     [self.pendingEvents addObject:@{@"type": @"blur"}];
 }
 
 - (void)setCursorHidden:(BOOL)hidden {
+    _cursorHidden = hidden;
+    [self updateCursorArea];
+}
+
+- (void)setMouseCaptured:(BOOL)captured {
+    _mouseCaptured = captured;
+    [self lockPointer:captured && self.isKeyWindow];
+    [self updateCursorArea];
+}
+
+// macOS reports the movement of the mouse without a limit while the pointer stays in place.
+- (void)lockPointer:(BOOL)locked {
+    if (locked == self.pointerLocked) return;
+    self.pointerLocked = locked;
+    [self keepPointerInside];
+    CGAssociateMouseAndMouseCursorPosition(!locked);
+}
+
+// Clicks go to whatever is below the pointer, so a locked one has to be over the window.
+- (void)keepPointerInside {
+    if (!self.pointerLocked ||
+        NSPointInRect(self.mouseLocationOutsideOfEventStream, self.contentView.frame)) return;
+    NSRect content = [self convertRectToScreen:self.contentView.frame];
+    // Core Graphics counts from the top of the primary screen.
+    CGFloat top = NSMaxY(NSScreen.screens.firstObject.frame);
+    CGWarpMouseCursorPosition(CGPointMake(NSMidX(content), top - NSMidY(content)));
+    self.skipsMovement = YES;
+}
+
+- (void)updateCursorArea {
+    BOOL hidden = self.cursorHidden || self.mouseCaptured;
     if (hidden == (self.hiddenCursorArea != nil)) return;
     if (hidden) {
         self.hiddenCursorArea = [[NSTrackingArea alloc]
@@ -412,7 +449,9 @@ static NSCursor *blank_cursor(void) {
 
 - (void)updateCursor {
     if (self.hiddenCursorArea && self.isKeyWindow &&
-        NSPointInRect(self.mouseLocationOutsideOfEventStream, self.contentView.frame)) [blank_cursor() set];
+        (self.pointerLocked || NSPointInRect(self.mouseLocationOutsideOfEventStream, self.contentView.frame))) {
+        [blank_cursor() set];
+    }
 }
 
 - (void)cursorUpdate:(NSEvent *)event {
@@ -424,7 +463,10 @@ static NSCursor *blank_cursor(void) {
 
 - (void)windowWillEnterFullScreen:(NSNotification *)notification { self.nativeFullscreen = YES; }
 - (void)windowDidFailToEnterFullScreen:(NSWindow *)window { self.nativeFullscreen = NO; }
-- (void)windowDidExitFullScreen:(NSNotification *)notification { self.nativeFullscreen = NO; }
+- (void)windowDidExitFullScreen:(NSNotification *)notification {
+    self.nativeFullscreen = NO;
+    [self keepPointerInside];
+}
 
 // A raised window covers the menu bar and the Dock without changing them for the
 // whole application. Without focus it must not cover the windows of other applications.
@@ -453,6 +495,7 @@ static NSCursor *blank_cursor(void) {
     [self setFrame:fullscreen ? screen.frame : self.windowedFrame display:YES];
     self.changingFullscreen = NO;
     [self windowDidResize:[NSNotification notificationWithName:NSWindowDidResizeNotification object:self]];
+    [self keepPointerInside];
     [self updateCursor];
     return YES;
 }
@@ -563,10 +606,15 @@ static NSCursor *blank_cursor(void) {
 
 - (void)mouseMoved:(NSEvent *)event {
     NSPoint loc = [event locationInWindow];
+    // The first event after the pointer jumped to the window can include the jump.
+    BOOL jumped = self.skipsMovement;
+    self.skipsMovement = NO;
     NSDictionary *eventDict = @{
         @"type": @"mouse_move",
         @"x": @(loc.x),
         @"y": @(loc.y),
+        @"dx": @(jumped ? 0.0 : event.deltaX),
+        @"dy": @(jumped ? 0.0 : 0.0 - event.deltaY), // Cocoa counts this one downward.
         @"modifiers": event_modifiers(event)
     };
     [self.pendingEvents addObject:eventDict];
@@ -717,6 +765,7 @@ static void release_window(void *ptr) {
         BOOL wasKey = window.isKeyWindow;
         window.delegate = nil;
         [window setCursorHidden:NO];
+        [window setMouseCaptured:NO];
         [window orderOut:nil];
         [window setContentView:nil];
         [window.metalView releaseResources];
@@ -879,6 +928,15 @@ static VALUE cocoa_window_set_cursor_visible(VALUE self, VALUE value, VALUE visi
     MetacoHandle *handle = get_handle(value, NO);
     @autoreleasepool {
         [(__bridge MetacoWindow *)handle->window setCursorHidden:!RTEST(visible)];
+    }
+    RB_GC_GUARD(value);
+    return Qnil;
+}
+
+static VALUE cocoa_window_set_mouse_captured(VALUE self, VALUE value, VALUE captured) {
+    MetacoHandle *handle = get_handle(value, NO);
+    @autoreleasepool {
+        [(__bridge MetacoWindow *)handle->window setMouseCaptured:RTEST(captured)];
     }
     RB_GC_GUARD(value);
     return Qnil;
@@ -1508,6 +1566,7 @@ void Init_metaco(void) {
     rb_define_module_function(mMetaco, "window_destroy", cocoa_window_destroy, 1);
     rb_define_module_function(mMetaco, "window_set_title", cocoa_window_set_title, 2);
     rb_define_module_function(mMetaco, "window_set_cursor_visible", cocoa_window_set_cursor_visible, 2);
+    rb_define_module_function(mMetaco, "window_set_mouse_captured", cocoa_window_set_mouse_captured, 2);
     rb_define_module_function(mMetaco, "window_set_fullscreen", cocoa_window_set_fullscreen, 2);
     rb_define_module_function(mMetaco, "window_fullscreen?", cocoa_window_fullscreen, 1);
     rb_define_module_function(mMetaco, "set_pixels", cocoa_set_pixels, 4);

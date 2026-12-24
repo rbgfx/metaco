@@ -26,11 +26,29 @@ static VALUE test_utf8_string(const char *bytes, long length);
     return pasteboard;
 }
 @end
+// Tests must not take the mouse away from the user either.
+static BOOL pointer_locked;
+static NSPoint pointer_location;
+static CGPoint pointer_destination;
+static CGError test_associate(boolean_t connected) { pointer_locked = !connected; return kCGErrorSuccess; }
+static CGError test_warp(CGPoint destination) { pointer_destination = destination; return kCGErrorSuccess; }
+@interface NSWindow (MetacoTest)
+@property (readonly) NSPoint testPointerLocation;
+@end
+@implementation NSWindow (MetacoTest)
+- (NSPoint)testPointerLocation { return pointer_location; }
+@end
+#define CGAssociateMouseAndMouseCursorPosition test_associate
+#define CGWarpMouseCursorPosition test_warp
+#define mouseLocationOutsideOfEventStream testPointerLocation
 #define generalPasteboard privatePasteboard
 #define MTLCreateSystemDefaultDevice test_device
 #undef rb_utf8_str_new
 #define rb_utf8_str_new test_utf8_string
 #include "../../ext/metaco/metaco.m"
+#undef CGAssociateMouseAndMouseCursorPosition
+#undef CGWarpMouseCursorPosition
+#undef mouseLocationOutsideOfEventStream
 #undef generalPasteboard
 #undef MTLCreateSystemDefaultDevice
 #undef rb_utf8_str_new
@@ -303,6 +321,51 @@ static VALUE arrow_cursor(VALUE self) {
     return NSCursor.currentCursor == NSCursor.arrowCursor ? Qtrue : Qfalse;
 }
 
+static VALUE pointer_is_locked(VALUE self) { return pointer_locked ? Qtrue : Qfalse; }
+
+static VALUE set_pointer(VALUE self, VALUE x, VALUE y) {
+    pointer_location = NSMakePoint(NUM2DBL(x), NUM2DBL(y));
+    pointer_destination = CGPointMake(-1, -1);
+    return Qnil;
+}
+
+// Reports where the pointer was moved to, from the bottom left corner of the window, or nil.
+static VALUE pointer_jump(VALUE self, VALUE value) {
+    MetacoHandle *handle = get_handle(value, NO);
+    if (pointer_destination.x < 0) return Qnil;
+    NSRect frame = ((__bridge MetacoWindow *)handle->window).frame;
+    CGFloat top = CGDisplayBounds(CGMainDisplayID()).size.height;
+    return rb_ary_new_from_args(2, DBL2NUM(pointer_destination.x - NSMinX(frame)),
+                                DBL2NUM(top - pointer_destination.y - NSMinY(frame)));
+}
+
+static VALUE set_focus(VALUE self, VALUE value, VALUE focused) {
+    MetacoHandle *handle = get_handle(value, NO);
+    @autoreleasepool {
+        MetacoWindow *window = (__bridge MetacoWindow *)handle->window;
+        if (RTEST(focused)) {
+            [window windowDidBecomeKey:[NSNotification notificationWithName:NSWindowDidBecomeKeyNotification object:window]];
+        } else {
+            [window windowDidResignKey:[NSNotification notificationWithName:NSWindowDidResignKeyNotification object:window]];
+        }
+    }
+    RB_GC_GUARD(value);
+    return Qnil;
+}
+
+static VALUE move_mouse(VALUE self, VALUE value, VALUE dx, VALUE dy) {
+    MetacoHandle *handle = get_handle(value, NO);
+    @autoreleasepool {
+        CGEventRef event = CGEventCreateMouseEvent(NULL, kCGEventMouseMoved, CGPointMake(8, 8), kCGMouseButtonLeft);
+        CGEventSetIntegerValueField(event, kCGMouseEventDeltaX, NUM2INT(dx));
+        CGEventSetIntegerValueField(event, kCGMouseEventDeltaY, NUM2INT(dy));
+        [(__bridge MetacoWindow *)handle->window mouseMoved:[NSEvent eventWithCGEvent:event]];
+        CFRelease(event);
+    }
+    RB_GC_GUARD(value);
+    return Qnil;
+}
+
 static VALUE copy_color(VALUE self) {
     @autoreleasepool {
         [NSPasteboard.privatePasteboard clearContents];
@@ -375,6 +438,11 @@ void Init_metaco_test(void) {
     rb_define_module_function(support, "screen_frame", screen_frame, 1);
     rb_define_module_function(support, "cursor_hidden?", cursor_hidden, 1);
     rb_define_module_function(support, "arrow_cursor?", arrow_cursor, 0);
+    rb_define_module_function(support, "pointer_locked?", pointer_is_locked, 0);
+    rb_define_module_function(support, "set_pointer", set_pointer, 2);
+    rb_define_module_function(support, "pointer_jump", pointer_jump, 1);
+    rb_define_module_function(support, "set_focus", set_focus, 2);
+    rb_define_module_function(support, "move_mouse", move_mouse, 3);
     rb_define_module_function(support, "post_key", post_key, 5);
     rb_define_module_function(support, "copy_color", copy_color, 0);
     rb_define_module_function(support, "release_clipboard", release_clipboard, 0);

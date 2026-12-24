@@ -38,6 +38,10 @@ else
       raise LoadError, "Metaco is only available on macOS"
     end
 
+    def self.window_set_mouse_captured(_handle, _captured)
+      raise LoadError, "Metaco is only available on macOS"
+    end
+
     def self.window_set_fullscreen(_handle, _fullscreen)
       raise LoadError, "Metaco is only available on macOS"
     end

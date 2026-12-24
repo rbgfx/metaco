@@ -180,6 +180,40 @@ The framebuffer size changes with the switch, so read `framebuffer_size` for eve
 
 The close button and Command-Q make `should_close?` return `true`; Command-Q does so for every open window.
 
+### Mouse Capture
+
+A camera that follows the mouse needs movement that does not end at the edge of the screen. `window_set_mouse_captured` hides the pointer and locks it in place, and `:mouse_move` events report the movement as `:dx` and `:dy`. This example shows the direction in the title. Press Escape to release the mouse, and click to capture it again:
+
+```ruby
+require "metaco"
+
+Metaco.init
+handle = Metaco.window_create(800, 600, "Look around")
+Metaco.window_set_mouse_captured(handle, true)
+yaw = pitch = 0.0
+
+until Metaco.should_close?(handle)
+  width, height = Metaco.framebuffer_size(handle)
+  Metaco.set_pixels(handle, "\x10\x18\x27\xFF" * (width * height), width, height)
+  Metaco.present(handle)
+
+  Metaco.poll_events(handle).each do |event|
+    case event[:type]
+    when :mouse_move
+      yaw += event[:dx] * 0.1
+      pitch = (pitch + event[:dy] * 0.1).clamp(-90.0, 90.0)
+    when :mouse_press
+      Metaco.window_set_mouse_captured(handle, true)
+    when :key_press
+      Metaco.window_set_mouse_captured(handle, false) if event[:key] == 53
+    end
+  end
+  Metaco.window_set_title(handle, format("Yaw %.1f, pitch %.1f", yaw, pitch))
+end
+
+Metaco.window_destroy(handle)
+```
+
 ### Clipboard
 
 `clipboard_text` returns the text that the user copied in any application, and `clipboard_text=` copies text. Neither needs a window. This copies the time with Command-C and prints the clipboard with Command-V:
@@ -206,6 +240,7 @@ end
 | `window_set_fullscreen(handle, fullscreen)` | Cover the whole screen with the window, or restore its previous frame |
 | `window_fullscreen?(handle)` | Check if the window is in full screen, including with the green title bar button |
 | `window_set_cursor_visible(handle, visible)` | Show or hide the mouse cursor while it is over the content of the window and the window has focus |
+| `window_set_mouse_captured(handle, captured)` | Hide the pointer and lock it in place while the window has focus, or release it |
 | `should_close?(handle)` | Check if window should close |
 | `poll_events(handle, timeout: 0.001)` | Return pending events, or wait up to `timeout` seconds for one |
 | `clipboard_text` | Return the text on the clipboard, or `nil` if it holds no text |
@@ -240,7 +275,7 @@ end
 - `:key_release` - Key released (`:key`)
 - `:mouse_press` - Mouse button pressed (`:x`, `:y`, `:button`)
 - `:mouse_release` - Mouse button released (`:x`, `:y`, `:button`)
-- `:mouse_move` - Mouse moved (`:x`, `:y`)
+- `:mouse_move` - Mouse moved (`:x`, `:y`, and the movement to the right and up as `:dx` and `:dy`)
 
   Mouse coordinates are logical points from the bottom-left corner of the window. For a top-left origin use `window_size(handle)[1] - 1 - y`.
 - `:scroll` - Scroll distance in pixels (`:dx`, `:dy`, `:modifiers`). Wheel ticks are scaled by 10; positive `:dy` follows Cocoa's upward convention.
@@ -260,6 +295,7 @@ Key and mouse events include `:modifiers`, an array of `:shift`, `:control`, `:o
 - Release windows in an `ensure` block. GC also schedules AppKit cleanup on the main thread when necessary and releases abandoned window resources; `poll_events` services this queue.
 - Width and height must be between 1 and 16,384. `resizable:` is false by default. `window_size` reports logical points; `framebuffer_size` reports drawable pixels, including the backing scale when `high_dpi: true`. `set_pixels` requires the current framebuffer dimensions and at least `width * height * 4` bytes of row-major RGBA data, with unpremultiplied alpha. Extra trailing bytes are ignored. Invalid dimensions or short buffers raise `ArgumentError`.
 - `window_set_fullscreen` switches at once and works for windows that are not resizable. The window covers the menu bar and the Dock while it has focus. A window that entered full screen with the green title bar button leaves it with the animation of macOS, so call `poll_events` until `window_fullscreen?` returns `false`.
+- A captured mouse is free while the window has no focus, and locked again when the focus returns. If the pointer is outside the window at that moment, it moves to the center of the window. `:x` and `:y` stay the same while the pointer is locked. Destroying the window releases the mouse.
 - Titles, clipboard texts, and shader sources must contain valid UTF-8. Key event `:char` strings use UTF-8 and preserve embedded NUL characters. Mouse buttons are numbered 0 (left), 1 (right), and 2 (middle); dragging produces `:mouse_move` events.
 - Compute shaders use the entry point `compute_shader`, output texture 0, and a uniform buffer at index 0. Uniforms may contain 0–256 bytes; remaining bytes are zeroed on every dispatch. Larger inputs raise `ArgumentError`. Shader uniform structures must fit within 256 bytes.
 - Failed compilation preserves the previous shader and its resources. Dispatch and compute presentation require a compiled shader. GPU command failures raise `RuntimeError` after native resources have been cleaned up.

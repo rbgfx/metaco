@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Add `window_set_mouse_captured` to lock the mouse for camera controls, and report the movement in `:mouse_move` events as `:dx` and `:dy`.
 - Add `clipboard_text` and `clipboard_text=` to paste and copy text.
 
 ## 0.4.0 - 2026-12-24

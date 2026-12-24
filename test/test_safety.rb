@@ -7,7 +7,7 @@ require "rbconfig"
 class TestSafety < Test::Unit::TestCase
   OPERATIONS = {
     window_destroy: [], window_set_title: ["Title"],
-    window_set_cursor_visible: [false], window_set_fullscreen: [true], window_fullscreen?: [], should_close?: [], poll_events: [], present: [],
+    window_set_cursor_visible: [false], window_set_mouse_captured: [true], window_set_fullscreen: [true], window_fullscreen?: [], should_close?: [], poll_events: [], present: [],
     metal_compute_available?: [], has_compute_shader?: [], present_compute: [],
     set_pixels: ["\0" * 4, 1, 1], compile_compute_shader: [""], dispatch_compute: [""]
   }.freeze
@@ -52,7 +52,7 @@ class TestSafety < Test::Unit::TestCase
       abort unless Metaco.metal_compute_available?(nil) == false
       abort unless Metaco.has_compute_shader?(nil) == false
       methods = {init: [], window_create: [1, 1, ""], window_destroy: [nil], window_set_title: [nil, ""],
-                 window_set_cursor_visible: [nil, true], window_set_fullscreen: [nil, true], window_fullscreen?: [nil],
+                 window_set_cursor_visible: [nil, true], window_set_mouse_captured: [nil, true], window_set_fullscreen: [nil, true], window_fullscreen?: [nil],
                  set_pixels: [nil, "", 1, 1], present: [nil], poll_events: [nil],
                  clipboard_text: [], :clipboard_text= => [""], should_close?: [nil], compile_compute_shader: [nil, ""],
                  dispatch_compute: [nil, ""], present_compute: [nil]}

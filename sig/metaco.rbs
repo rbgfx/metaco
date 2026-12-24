@@ -16,6 +16,7 @@ module Metaco
   def self?.window_set_fullscreen: (Window handle, boolish fullscreen) -> nil
   def self?.window_fullscreen?: (Window handle) -> bool
   def self?.window_set_cursor_visible: (Window handle, boolish visible) -> nil
+  def self?.window_set_mouse_captured: (Window handle, boolish captured) -> nil
   def self?.window_size: (Window handle) -> [Integer, Integer]
   def self?.framebuffer_size: (Window handle) -> [Integer, Integer]
   def self?.should_close?: (Window handle) -> bool

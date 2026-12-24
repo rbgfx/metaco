@@ -328,6 +328,80 @@ class TestNativeRegressions < Test::Unit::TestCase
     assert_true MetacoTest.arrow_cursor?
   end
 
+  test "a captured mouse is locked and hidden while the window has focus" do
+    handle = window(320, 240, metal: false)
+    MetacoTest.set_focus(handle, false)
+    MetacoTest.set_pointer(100, 100)
+    2.times { assert_nil Metaco.window_set_mouse_captured(handle, true) }
+    locked = [true, false, true].map do |focused|
+      MetacoTest.set_focus(handle, focused)
+      MetacoTest.pointer_locked?
+    end
+    assert_equal [true, false, true], locked
+    assert_nil MetacoTest.pointer_jump(handle)
+    assert_true MetacoTest.cursor_hidden?(handle)
+
+    Metaco.window_set_mouse_captured(handle, false)
+    assert_false MetacoTest.pointer_locked?
+    assert_false MetacoTest.cursor_hidden?(handle)
+    MetacoTest.set_focus(handle, true)
+    assert_false MetacoTest.pointer_locked?
+  end
+
+  test "releasing the mouse keeps a cursor hidden that was hidden before" do
+    handle = window(320, 240, metal: false)
+    Metaco.window_set_cursor_visible(handle, false)
+    Metaco.window_set_mouse_captured(handle, true)
+    Metaco.window_set_mouse_captured(handle, false)
+    assert_true MetacoTest.cursor_hidden?(handle)
+    Metaco.window_set_mouse_captured(handle, true)
+    Metaco.window_set_cursor_visible(handle, true)
+    assert_true MetacoTest.cursor_hidden?(handle)
+  end
+
+  test "destroying a window releases its captured mouse" do
+    handle = window(320, 240, metal: false)
+    Metaco.window_set_mouse_captured(handle, true)
+    MetacoTest.set_focus(handle, true)
+    assert_true MetacoTest.pointer_locked?
+    Metaco.window_destroy(handle)
+    assert_false MetacoTest.pointer_locked?
+  end
+
+  test "mouse movement counts to the right and up, without the jump into the window" do
+    handle = window(320, 240, metal: false)
+    MetacoTest.set_focus(handle, false)
+    moves = lambda do
+      Metaco.poll_events(handle, timeout: 0).select { |event| event[:type] == :mouse_move }.map { |event| event.values_at(:dx, :dy) }
+    end
+    moves.call
+    [[5, -3], [0, 0]].each { |dx, dy| MetacoTest.move_mouse(handle, dx, dy) }
+    assert_equal [[5.0, 3.0], [0.0, 0.0]], moves.call
+
+    MetacoTest.set_pointer(-50, 100)
+    Metaco.window_set_mouse_captured(handle, true)
+    MetacoTest.set_focus(handle, true)
+    assert_equal [160.0, 120.0], MetacoTest.pointer_jump(handle)
+    [[400, 90], [-2, 1]].each { |dx, dy| MetacoTest.move_mouse(handle, dx, dy) }
+    assert_equal [[0.0, 0.0], [-2.0, -1.0]], moves.call
+  end
+
+  test "a locked pointer stays over a window that leaves full screen" do
+    handle = window(320, 240, metal: false)
+    MetacoTest.set_pointer(100, 100)
+    Metaco.window_set_mouse_captured(handle, true)
+    MetacoTest.set_focus(handle, true)
+    Metaco.window_set_fullscreen(handle, true)
+    MetacoTest.set_focus(handle, true)
+    assert_nil MetacoTest.pointer_jump(handle)
+
+    MetacoTest.set_pointer(900, 700)
+    Metaco.window_set_fullscreen(handle, false)
+    MetacoTest.set_focus(handle, true)
+    assert_equal [160.0, 120.0], MetacoTest.pointer_jump(handle)
+    assert_true MetacoTest.pointer_locked?
+  end
+
   test "full screen covers the screen and leaving it restores the window" do
     handle = window(320, 240, metal: false)
     Metaco.window_set_title(handle, "Viewer")
@@ -352,10 +426,11 @@ class TestNativeRegressions < Test::Unit::TestCase
     assert_equal [screen.last(2), [320, 240]], sizes
   end
 
-  test "a window destroyed in full screen with a hidden cursor is deallocated" do
+  test "a window destroyed in full screen with a captured mouse is deallocated" do
     handle = window(320, 240, metal: false)
     GC.stress = true
     Metaco.window_set_cursor_visible(handle, false)
+    Metaco.window_set_mouse_captured(handle, true)
     Metaco.window_set_fullscreen(handle, true)
     assert_true Metaco.window_fullscreen?(handle)
     GC.stress = false
