@@ -26,6 +26,7 @@ static void native_error(NSError **error, NSString *message) {
 @property (nonatomic, assign) int texWidth;
 @property (nonatomic, assign) int texHeight;
 @property (nonatomic, strong) id<MTLComputePipelineState> computePipeline;
+@property (nonatomic, strong) NSMutableDictionary<NSString *, id<MTLComputePipelineState>> *compiledPipelines;
 @property (nonatomic, strong) id<MTLBuffer> uniformBuffer;
 @property (nonatomic, strong) id<MTLTexture> outputTexture;
 @property (nonatomic, strong) NSMutableDictionary<NSNumber *, id<MTLTexture>> *computeTextures;
@@ -143,16 +144,33 @@ static void native_error(NSError **error, NSString *message) {
     return commandBuffer;
 }
 
-- (BOOL)compileComputeShader:(NSString *)mslSource error:(NSError **)error {
+- (id<MTLComputePipelineState>)pipelineForSource:(NSString *)mslSource error:(NSError **)error {
+    id<MTLComputePipelineState> compiled = self.compiledPipelines[mslSource];
+    if (compiled) return compiled;
+
     id<MTLLibrary> library = [self.device newLibraryWithSource:mslSource options:nil error:error];
-    if (!library) return NO;
+    if (!library) return nil;
     id<MTLFunction> function = [library newFunctionWithName:@"compute_shader"];
     if (!function) {
         native_error(error, @"compute_shader function not found");
-        return NO;
+        return nil;
     }
-    id<MTLComputePipelineState> pipeline = [self.device newComputePipelineStateWithFunction:function error:error];
+    compiled = [self.device newComputePipelineStateWithFunction:function error:error];
+    if (!compiled) return nil;
+
+    // A program that edits its shader compiles many sources, and draws with few of them.
+    if (!self.compiledPipelines || self.compiledPipelines.count >= 32) self.compiledPipelines = [NSMutableDictionary dictionary];
+    self.compiledPipelines[mslSource] = compiled;
+    return compiled;
+}
+
+- (BOOL)compileComputeShader:(NSString *)mslSource error:(NSError **)error {
+    id<MTLComputePipelineState> pipeline = [self pipelineForSource:mslSource error:error];
     if (!pipeline) return NO;
+    if (self.hasComputeShader) {
+        self.computePipeline = pipeline;
+        return YES;
+    }
 
     id<MTLTexture> output = [self newTextureWithWidth:self.texWidth height:self.texHeight
                                                 usage:MTLTextureUsageShaderWrite | MTLTextureUsageShaderRead
@@ -205,6 +223,7 @@ static void native_error(NSError **error, NSString *message) {
     self.outputTexture = nil;
     self.uniformBuffer = nil;
     self.computePipeline = nil;
+    self.compiledPipelines = nil;
     self.renderPipeline = nil;
     self.texture = nil;
     self.commandQueue = nil;

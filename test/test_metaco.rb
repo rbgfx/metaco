@@ -488,6 +488,26 @@ class TestMetaco < Test::Unit::TestCase
       assert_raise(ArgumentError) { Metaco.texture_update(texture, red) }
     end
 
+    test "compile switches between shaders" do
+      omit unless Metaco.metal_compute_available?(@handle)
+      red, blue = ["1, 0, 0, 1", "0, 0, 1, 1"].map do |color|
+        <<~MSL
+          #include <metal_stdlib>
+          using namespace metal;
+          kernel void compute_shader(texture2d<float, access::write> output [[texture(0)]],
+                                     uint2 gid [[thread_position_in_grid]]) {
+            output.write(float4(#{color}), gid);
+          }
+        MSL
+      end
+      pixels = [red, blue, red].map do |source|
+        Metaco.compile_compute_shader(@handle, source)
+        Metaco.dispatch_compute(@handle, "")
+        Metaco.read_pixels(@handle).byteslice(0, 4).bytes
+      end
+      assert_equal [[255, 0, 0, 255], [0, 0, 255, 255], [255, 0, 0, 255]], pixels
+    end
+
     test "has_compute_shader? returns true after compile" do
       omit unless Metaco.metal_compute_available?(@handle)
       Metaco.compile_compute_shader(@handle, VALID_SHADER)
