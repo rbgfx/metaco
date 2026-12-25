@@ -222,7 +222,7 @@ class TestMetaco < Test::Unit::TestCase
         Metaco.singleton_class.prepend(Module.new { def should_close?(handle) = (@frames = @frames.to_i + 1) > 2 || super })
       RUBY
 
-      assert_equal 5, examples.size
+      assert_equal 6, examples.size
       examples.each do |source|
         output, status = Open3.capture2e(RbConfig.ruby, "-I#{File.join(root, "lib")}", stdin_data: stop_after_two_frames + source)
         assert_predicate status, :success?, output
