@@ -9,8 +9,8 @@ module Metaco
   class Texture
   end
 
-  def self?.init: () -> nil
-  def self?.window_create: (Integer width, Integer height, String title, ?resizable: boolish, ?high_dpi: boolish) -> Window
+  def self?.init: (?activate: boolish) -> nil
+  def self?.window_create: (Integer width, Integer height, String title, ?resizable: boolish, ?high_dpi: boolish, ?visible: boolish) -> Window
   def self?.window_destroy: (Window handle) -> nil
   def self?.window_set_title: (Window handle, String title) -> nil
   def self?.window_set_fullscreen: (Window handle, boolish fullscreen) -> nil
