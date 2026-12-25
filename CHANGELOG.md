@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Run compute shaders without showing a window or taking the focus, with `Metaco.init(activate: false)` and `window_create(..., visible: false)`.
+
 ## 0.6.0 - 2026-12-25
 
 - Accept files that the user drops on a window, and report their paths in a `:file_drop` event.

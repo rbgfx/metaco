@@ -323,7 +323,7 @@ static void end_event_wait(void) {
 @implementation MetacoWindow
 
 - (instancetype)initWithWidth:(int)width height:(int)height title:(NSString *)title
-                     resizable:(BOOL)resizable highDPI:(BOOL)highDPI {
+                     resizable:(BOOL)resizable highDPI:(BOOL)highDPI visible:(BOOL)visible {
     NSRect frame = NSMakeRect(100, 100, width, height);
     NSUInteger style = NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable;
     if (resizable) style |= NSWindowStyleMaskResizable;
@@ -393,7 +393,7 @@ static void end_event_wait(void) {
         [self.imageView unregisterDraggedTypes]; // It would take pictures away from the window.
         [self registerForDraggedTypes:@[NSPasteboardTypeFileURL]];
         self.initializing = NO;
-        [self makeKeyAndOrderFront:nil];
+        if (visible) [self makeKeyAndOrderFront:nil];
     }
     return self;
 }
@@ -881,10 +881,18 @@ static MetacoTextureHandle *get_texture(VALUE value, BOOL allow_destroyed) {
     return texture;
 }
 
-static VALUE cocoa_init(VALUE self) {
+static VALUE cocoa_init(int argc, VALUE *argv, VALUE self) {
     require_main_thread();
+    VALUE keywords;
+    VALUE activate = Qundef;
+    rb_scan_args(argc, argv, "0:", &keywords);
+    if (!NIL_P(keywords)) {
+        ID name = rb_intern("activate");
+        rb_get_kwargs(keywords, &name, 0, 1, &activate);
+    }
     @autoreleasepool {
         [NSApplication sharedApplication];
+        if (activate != Qundef && !RTEST(activate)) return Qnil;
         [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
         [NSApp activateIgnoringOtherApps:YES];
     }
@@ -892,7 +900,7 @@ static VALUE cocoa_init(VALUE self) {
 }
 
 static VALUE cocoa_window_create_native(VALUE self, VALUE width, VALUE height, VALUE title,
-                                        VALUE resizable, VALUE high_dpi) {
+                                        VALUE resizable, VALUE high_dpi, VALUE visible) {
     require_main_thread();
     int w = NUM2INT(width);
     int h = NUM2INT(height);
@@ -917,7 +925,8 @@ static VALUE cocoa_window_create_native(VALUE self, VALUE width, VALUE height, V
         if (valid_title) {
             MetacoWindow *window = [[MetacoWindow alloc] initWithWidth:w height:h title:text
                                                               resizable:RTEST(resizable)
-                                                               highDPI:RTEST(high_dpi)];
+                                                               highDPI:RTEST(high_dpi)
+                                                               visible:RTEST(visible)];
             handle->window = (__bridge_retained void *)window;
         }
     }
@@ -939,14 +948,16 @@ static VALUE cocoa_window_create(int argc, VALUE *argv, VALUE self) {
     rb_scan_args(argc, argv, "3:", &width, &height, &title, &keywords);
     VALUE resizable = Qfalse;
     VALUE high_dpi = Qfalse;
+    VALUE visible = Qtrue;
     if (!NIL_P(keywords)) {
-        ID names[] = {rb_intern("resizable"), rb_intern("high_dpi")};
-        VALUE values[] = {Qfalse, Qfalse};
-        rb_get_kwargs(keywords, names, 0, 2, values);
+        ID names[] = {rb_intern("resizable"), rb_intern("high_dpi"), rb_intern("visible")};
+        VALUE values[] = {Qfalse, Qfalse, Qtrue};
+        rb_get_kwargs(keywords, names, 0, 3, values);
         resizable = values[0] == Qundef ? Qfalse : values[0];
         high_dpi = values[1] == Qundef ? Qfalse : values[1];
+        visible = values[2] == Qundef ? Qtrue : values[2];
     }
-    return cocoa_window_create_native(self, width, height, title, resizable, high_dpi);
+    return cocoa_window_create_native(self, width, height, title, resizable, high_dpi, visible);
 }
 
 static VALUE cocoa_window_set_title(VALUE self, VALUE value, VALUE title) {
@@ -1597,7 +1608,7 @@ void Init_metaco(void) {
     rb_global_variable(&cMetacoTexture);
     rb_undef_alloc_func(cMetacoTexture);
 
-    rb_define_module_function(mMetaco, "init", cocoa_init, 0);
+    rb_define_module_function(mMetaco, "init", cocoa_init, -1);
     rb_define_module_function(mMetaco, "window_create", cocoa_window_create, -1);
     rb_define_module_function(mMetaco, "window_destroy", cocoa_window_destroy, 1);
     rb_define_module_function(mMetaco, "window_set_title", cocoa_window_set_title, 2);

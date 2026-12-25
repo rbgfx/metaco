@@ -18,11 +18,11 @@ if RUBY_PLATFORM.include?("darwin")
   end
 else
   module Metaco
-    def self.init
+    def self.init(activate: true)
       raise LoadError, "Metaco is only available on macOS"
     end
 
-    def self.window_create(_w, _h, _t, resizable: false, high_dpi: false)
+    def self.window_create(_w, _h, _t, resizable: false, high_dpi: false, visible: true)
       raise LoadError, "Metaco is only available on macOS"
     end
 

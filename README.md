@@ -127,6 +127,20 @@ end
 Metaco.window_destroy(handle)
 ```
 
+### Compute Without a Window on the Screen
+
+To calculate an image for a file, keep the window hidden. The program then stays in the
+background, without an icon in the Dock, and the user can go on typing elsewhere:
+
+```ruby
+Metaco.init(activate: false)
+handle = Metaco.window_create(800, 600, "Render", visible: false)
+Metaco.compile_compute_shader(handle, shader)
+Metaco.dispatch_compute(handle, uniforms)
+rgba = Metaco.read_pixels(handle)
+Metaco.window_destroy(handle)
+```
+
 ### Waiting for Events
 
 A viewer or an editor draws only after something happens. Pass `timeout:` to sleep until the next event instead of drawing the same frame again:
@@ -243,8 +257,8 @@ end
 
 | Method | Description |
 |--------|-------------|
-| `init` | Initialize Cocoa application |
-| `window_create(width, height, title, resizable: false, high_dpi: false)` | Create a new window, returns a `Metaco::Window` handle |
+| `init(activate: true)` | Initialize Cocoa application and bring it to the front. `activate: false` leaves it in the background |
+| `window_create(width, height, title, resizable: false, high_dpi: false, visible: true)` | Create a new window, returns a `Metaco::Window` handle. `visible: false` keeps it off the screen |
 | `window_destroy(handle)` | Close and release the window; repeated calls are safe |
 | `window_set_title(handle, title)` | Change the title of an open window |
 | `window_set_fullscreen(handle, fullscreen)` | Cover the whole screen with the window, or restore its previous frame |

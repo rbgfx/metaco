@@ -36,6 +36,39 @@ class TestMetaco < Test::Unit::TestCase
     end
   end
 
+  sub_test_case "hidden windows" do
+    test "compute pixels in the background" do
+      omit "GUI not available" unless self.class.gui_available?
+
+      assert_nil Metaco.init(activate: false)
+      handle = Metaco.window_create(2, 1, "Hidden", visible: false)
+      begin
+        assert_equal [2, 1], Metaco.window_size(handle)
+        assert_empty Metaco.poll_events(handle).select { |event| event[:type] == :focus }
+        omit "Metal is not available" unless Metaco.metal_compute_available?(handle)
+
+        Metaco.compile_compute_shader(handle, <<~MSL)
+          #include <metal_stdlib>
+          using namespace metal;
+          kernel void compute_shader(texture2d<float, access::write> output [[texture(0)]],
+                                     uint2 gid [[thread_position_in_grid]]) {
+            output.write(float4(gid.x, 1.0, 0.0, 1.0), gid);
+          }
+        MSL
+        Metaco.dispatch_compute(handle, "")
+        assert_equal [0, 255, 0, 255, 255, 255, 0, 255], Metaco.read_pixels(handle).bytes
+      ensure
+        Metaco.window_destroy(handle)
+      end
+    end
+
+    test "init rejects unknown options" do
+      omit "GUI not available" unless self.class.gui_available?
+
+      assert_raise(ArgumentError) { Metaco.init(active: false) }
+    end
+  end
+
   sub_test_case "window methods" do
     test "init method is defined" do
       assert_respond_to Metaco, :init
