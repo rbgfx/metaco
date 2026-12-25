@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.0 - 2026-12-25
 
 - Accept files that the user drops on a window, and report their paths in a `:file_drop` event.
 
