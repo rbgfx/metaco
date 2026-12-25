@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Run compute shaders without showing a window or taking the focus, with `Metaco.init(activate: false)` and `window_create(..., visible: false)`.
+- Keep the compiled shaders of a window, so that a program can switch between several with `compile_compute_shader` in every frame.
 
 ## 0.6.0 - 2026-12-25
 

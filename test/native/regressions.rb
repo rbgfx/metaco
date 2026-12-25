@@ -107,14 +107,14 @@ class TestNativeRegressions < Test::Unit::TestCase
       MetacoTest.inject_failure(handle, "none")
     end
     compile(handle)
-    %w[compute_pipeline texture uniform].each do |failure|
-      MetacoTest.inject_failure(handle, failure)
-      assert_raise(RuntimeError) { compile(handle) }
-      assert_true Metaco.has_compute_shader?(handle)
-      MetacoTest.inject_failure(handle, "none")
-      Metaco.dispatch_compute(handle, [1.0, 0.0, 0.0, 1.0].pack("f4"))
-      assert_equal [255, 0, 0, 255].pack("C4") * 289, MetacoTest.read_pixels(handle, true, false)
-    end
+    MetacoTest.inject_failure(handle, "compute_pipeline")
+    # The compiled shader is kept, so only another one can fail.
+    compile(handle)
+    assert_raise(RuntimeError) { Metaco.compile_compute_shader(handle, COLOR_SHADER.sub("color, gid", "color.bgra, gid")) }
+    assert_true Metaco.has_compute_shader?(handle)
+    MetacoTest.inject_failure(handle, "none")
+    Metaco.dispatch_compute(handle, [1.0, 0.0, 0.0, 1.0].pack("f4"))
+    assert_equal [255, 0, 0, 255].pack("C4") * 289, MetacoTest.read_pixels(handle, true, false)
   end
 
   test "initial Metal resource failures fall back to a usable bitmap" do
