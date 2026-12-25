@@ -133,11 +133,24 @@ To calculate an image for a file, keep the window hidden. The program then stays
 background, without an icon in the Dock, and the user can go on typing elsewhere:
 
 ```ruby
+require "metaco"
+
 Metaco.init(activate: false)
-handle = Metaco.window_create(800, 600, "Render", visible: false)
-Metaco.compile_compute_shader(handle, shader)
-Metaco.dispatch_compute(handle, uniforms)
-rgba = Metaco.read_pixels(handle)
+handle = Metaco.window_create(256, 1, "Render", visible: false)
+if Metaco.metal_compute_available?(handle)
+  Metaco.compile_compute_shader(handle, <<~MSL)
+    #include <metal_stdlib>
+    using namespace metal;
+
+    kernel void compute_shader(texture2d<float, access::write> output [[texture(0)]],
+                               uint2 gid [[thread_position_in_grid]])
+    {
+        output.write(float4(gid.x / 255.0, 0.0, 0.0, 1.0), gid);
+    }
+  MSL
+  Metaco.dispatch_compute(handle, "")
+  p Metaco.read_pixels(handle).bytes.last(4) # => [255, 0, 0, 255]
+end
 Metaco.window_destroy(handle)
 ```
 
