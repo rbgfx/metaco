@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.8.0 - 2026-12-26
 
 - Change the size of an open window with `window_set_size`.
 - Raise an error for a `high_dpi: true` window that is too large for Metal, such as 9000 points on a display with two pixels for each point. The process was aborted.
