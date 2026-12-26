@@ -536,6 +536,21 @@ static void end_event_wait(void) {
     return YES;
 }
 
+// Keeps the title bar in place. A window in full screen gets the size when it leaves it.
+- (void)resizeContent:(NSSize)size {
+    if (self.nativeFullscreen) return;
+    NSRect frame = self.borderlessFullscreen ? self.windowedFrame : self.frame;
+    NSRect resized = [NSWindow frameRectForContentRect:NSMakeRect(0, 0, size.width, size.height)
+                                             styleMask:self.borderlessFullscreen ? self.windowedStyle : self.styleMask];
+    resized.origin = NSMakePoint(NSMinX(frame), NSMaxY(frame) - NSHeight(resized));
+    if (self.borderlessFullscreen) {
+        self.windowedFrame = resized;
+    } else {
+        [self setFrame:resized display:YES];
+        [self keepPointerInside];
+    }
+}
+
 - (void)windowDidResize:(NSNotification *)notification {
     if (self.initializing || self.changingFullscreen) return;
     NSRect content = [self contentRectForFrameRect:self.frame];
@@ -729,8 +744,11 @@ static void require_main_thread(void) {
     if (!pthread_main_np()) rb_raise(rb_eThreadError, "Metaco must be called on the main thread");
 }
 
+// Metal aborts the process for a larger texture.
+static const int MAX_PIXELS = 16384;
+
 static size_t pixel_byte_length(int width, int height) {
-    if (width <= 0 || height <= 0 || width > 16384 || height > 16384) {
+    if (width <= 0 || height <= 0 || width > MAX_PIXELS || height > MAX_PIXELS) {
         rb_raise(rb_eArgError, "Width and height must be between 1 and 16384");
     }
     if ((size_t)width > SIZE_MAX / 4 / (size_t)height ||
@@ -792,7 +810,10 @@ static BOOL sync_handle_dimensions(MetacoHandle *handle, NSError **error) {
     @autoreleasepool {
         MetacoWindow *window = (__bridge MetacoWindow *)handle->window;
         window_dimensions(window, &logical_width, &logical_height, &framebuffer_width, &framebuffer_height);
-        if (framebuffer_width != handle->width || framebuffer_height != handle->height) {
+        if (framebuffer_width > MAX_PIXELS || framebuffer_height > MAX_PIXELS) {
+            native_error(&resize_error, @"A window has at most 16384 pixels on a side, and two for each point with high_dpi: true");
+            resized = NO;
+        } else if (framebuffer_width != handle->width || framebuffer_height != handle->height) {
             resized = window.useMetal
                 ? [window.metalView resizeToWidth:framebuffer_width height:framebuffer_height error:&resize_error]
                 : resize_bitmap(window, framebuffer_width, framebuffer_height, &resize_error);
@@ -993,6 +1014,25 @@ static VALUE cocoa_window_set_title(VALUE self, VALUE value, VALUE title) {
     RB_GC_GUARD(title);
     RB_GC_GUARD(value);
     if (!valid_title) rb_raise(rb_eArgError, "Title must contain valid UTF-8");
+    return Qnil;
+}
+
+static VALUE cocoa_window_set_size(VALUE self, VALUE value, VALUE width_value, VALUE height_value) {
+    MetacoHandle *handle = get_handle(value, NO);
+    int width = NUM2INT(width_value);
+    int height = NUM2INT(height_value);
+    pixel_byte_length(width, height);
+    // The conversion of the numbers may run Ruby code that closes the window.
+    handle = get_handle(value, NO);
+    BOOL fits;
+    @autoreleasepool {
+        MetacoWindow *window = (__bridge MetacoWindow *)handle->window;
+        CGFloat scale = window.highDPI ? window.backingScaleFactor : 1.0;
+        fits = MAX(width, height) * scale <= MAX_PIXELS;
+        if (fits) [window resizeContent:NSMakeSize(width, height)];
+    }
+    if (!fits) rb_raise(rb_eArgError, "The window would have more than 16384 pixels on a side");
+    RB_GC_GUARD(value);
     return Qnil;
 }
 
@@ -1631,6 +1671,7 @@ void Init_metaco(void) {
     rb_define_module_function(mMetaco, "window_create", cocoa_window_create, -1);
     rb_define_module_function(mMetaco, "window_destroy", cocoa_window_destroy, 1);
     rb_define_module_function(mMetaco, "window_set_title", cocoa_window_set_title, 2);
+    rb_define_module_function(mMetaco, "window_set_size", cocoa_window_set_size, 3);
     rb_define_module_function(mMetaco, "window_set_cursor_visible", cocoa_window_set_cursor_visible, 2);
     rb_define_module_function(mMetaco, "window_set_mouse_captured", cocoa_window_set_mouse_captured, 2);
     rb_define_module_function(mMetaco, "window_set_fullscreen", cocoa_window_set_fullscreen, 2);

@@ -274,6 +274,7 @@ end
 | `window_create(width, height, title, resizable: false, high_dpi: false, visible: true)` | Create a new window, returns a `Metaco::Window` handle. `visible: false` keeps it off the screen |
 | `window_destroy(handle)` | Close and release the window; repeated calls are safe |
 | `window_set_title(handle, title)` | Change the title of an open window |
+| `window_set_size(handle, width, height)` | Change the logical size of the content. The top left corner stays in place |
 | `window_set_fullscreen(handle, fullscreen)` | Cover the whole screen with the window, or restore its previous frame |
 | `window_fullscreen?(handle)` | Check if the window is in full screen, including with the green title bar button |
 | `window_set_cursor_visible(handle, visible)` | Show or hide the mouse cursor while it is over the content of the window and the window has focus |
@@ -332,6 +333,7 @@ Key and mouse events include `:modifiers`, an array of `:shift`, `:control`, `:o
 - macOS may ask the user for permission when `clipboard_text` reads text that another application copied.
 - Release windows in an `ensure` block. GC also schedules AppKit cleanup on the main thread when necessary and releases abandoned window resources; `poll_events` services this queue.
 - Width and height must be between 1 and 16,384. `resizable:` is false by default. `window_size` reports logical points; `framebuffer_size` reports drawable pixels, including the backing scale when `high_dpi: true`. `set_pixels` requires the current framebuffer dimensions and at least `width * height * 4` bytes of row-major RGBA data, with unpremultiplied alpha. Extra trailing bytes are ignored. Invalid dimensions or short buffers raise `ArgumentError`.
+- `window_set_size` also works for windows that are not resizable, and adds a `:resize` event. macOS may keep a window inside of the screen, so read `window_size` afterwards. After `window_set_fullscreen`, the size counts from the moment when the window leaves full screen. A window in full screen by the green title bar button ignores it.
 - `window_set_fullscreen` switches at once and works for windows that are not resizable. The window covers the menu bar and the Dock while it has focus. A window that entered full screen with the green title bar button leaves it with the animation of macOS, so call `poll_events` until `window_fullscreen?` returns `false`.
 - A captured mouse is free while the window has no focus, and locked again when the focus returns. If the pointer is outside the window at that moment, it moves to the center of the window. `:x` and `:y` stay the same while the pointer is locked. Destroying the window releases the mouse.
 - Titles, clipboard texts, and shader sources must contain valid UTF-8. Key event `:char` strings use UTF-8 and preserve embedded NUL characters. Mouse buttons are numbered 0 (left), 1 (right), and 2 (middle); dragging produces `:mouse_move` events.
