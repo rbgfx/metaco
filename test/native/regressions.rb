@@ -526,6 +526,38 @@ class TestNativeRegressions < Test::Unit::TestCase
     assert_equal pixels, MetacoTest.read_pixels(handle, false, false)
   end
 
+  test "a program changes the size of its window" do
+    handle = window(320, 240, metal: false)
+    Metaco.poll_events(handle)
+    x, y, width, height = MetacoTest.window_frame(handle)
+    assert_nil Metaco.window_set_size(handle, 200, 100)
+    assert_equal [200, 100], Metaco.window_size(handle)
+    assert_equal [x, y + 140, width - 120, height - 140], MetacoTest.window_frame(handle)
+    assert_equal [[200, 100]], Metaco.poll_events(handle).select { |event| event[:type] == :resize }.map { |event| event.values_at(:width, :height) }
+    width, height = Metaco.framebuffer_size(handle)
+    assert_nil Metaco.set_pixels(handle, "\0" * (width * height * 4), width, height)
+
+    Metaco.window_set_fullscreen(handle, true)
+    Metaco.window_set_size(handle, 160, 120)
+    assert_equal MetacoTest.screen_frame(handle).last(2), Metaco.window_size(handle)
+    Metaco.window_set_fullscreen(handle, false)
+    assert_equal [160, 120], Metaco.window_size(handle)
+
+    [[0, 1], [1, -1], [16_385, 1]].each { |size| assert_raise(ArgumentError) { Metaco.window_set_size(handle, *size) } }
+    assert_raise(TypeError) { Metaco.window_set_size(handle, nil, 1) }
+    assert_equal [160, 120], Metaco.window_size(handle)
+  end
+
+  test "a window with too many pixels for Metal raises an error" do
+    handle = Metaco.window_create(64, 64, "High DPI", high_dpi: true)
+    @handles << handle
+    omit "Needs a display with two pixels for each point" unless Metaco.framebuffer_size(handle) == [128, 128]
+    assert_raise(ArgumentError) { Metaco.window_set_size(handle, 9000, 64) }
+    assert_equal [64, 64], Metaco.window_size(handle)
+    error = assert_raise(RuntimeError) { Metaco.window_create(9000, 64, "Too wide", high_dpi: true) }
+    assert_include error.message, "16384"
+  end
+
   test "event conversion exceptions preserve events and unwind ARC ownership" do
     handle = window(64, 64, metal: false)
     MetacoTest.watch_window(handle)

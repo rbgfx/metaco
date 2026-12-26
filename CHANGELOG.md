@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Change the size of an open window with `window_set_size`.
+- Raise an error for a `high_dpi: true` window that is too large for Metal, such as 9000 points on a display with two pixels for each point. The process was aborted.
+
 ## 0.7.0 - 2026-12-25
 
 - Run compute shaders without showing a window or taking the focus, with `Metaco.init(activate: false)` and `window_create(..., visible: false)`.

@@ -13,6 +13,7 @@ module Metaco
   def self?.window_create: (Integer width, Integer height, String title, ?resizable: boolish, ?high_dpi: boolish, ?visible: boolish) -> Window
   def self?.window_destroy: (Window handle) -> nil
   def self?.window_set_title: (Window handle, String title) -> nil
+  def self?.window_set_size: (Window handle, Integer width, Integer height) -> nil
   def self?.window_set_fullscreen: (Window handle, boolish fullscreen) -> nil
   def self?.window_fullscreen?: (Window handle) -> bool
   def self?.window_set_cursor_visible: (Window handle, boolish visible) -> nil

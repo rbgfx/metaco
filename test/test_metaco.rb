@@ -171,7 +171,7 @@ class TestMetaco < Test::Unit::TestCase
       replacement = Metaco.window_create(1, 1, "Replacement")
       assert_nil Metaco.window_destroy(handle)
       {
-        window_set_cursor_visible: [false], window_set_mouse_captured: [true], window_set_fullscreen: [true], window_fullscreen?: [],
+        window_set_size: [2, 2], window_set_cursor_visible: [false], window_set_mouse_captured: [true], window_set_fullscreen: [true], window_fullscreen?: [],
         should_close?: [], poll_events: [], present: [], metal_compute_available?: [],
         has_compute_shader?: [], present_compute: [], set_pixels: ["\0" * 4, 1, 1],
         compile_compute_shader: [""], dispatch_compute: [""]
