@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Fixed: a program that used a window or a texture and then called `fork` crashed now and then, when the new process released the copies of its objects. There, windows and textures of the parent now raise an error.
+
 ## 0.8.0 - 2026-12-26
 
 - Change the size of an open window with `window_set_size`.

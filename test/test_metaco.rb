@@ -37,6 +37,33 @@ class TestMetaco < Test::Unit::TestCase
   end
 
   sub_test_case "hidden windows" do
+    test "stay out of the way of forked processes" do
+      omit "GUI not available" unless self.class.gui_available?
+
+      script = <<~RUBY
+        Metaco.init(activate: false)
+        window = Metaco.window_create(8, 8, "Fork", visible: false)
+        textures = Array.new(20) { Metaco.texture_create(window, 64, 64, "\\0" * 16_384) } if Metaco.metal_compute_available?(window)
+        children = Array.new(8) do
+          fork do
+            begin
+              Metaco.should_close?(window)
+              abort "the window of the parent answered"
+            rescue RuntimeError => error
+              raise unless error.message.include?("forked process")
+            end
+            window = textures = nil
+            GC.start
+          end
+        end
+        abort "a forked process failed" unless children.map { |child| Process.wait2(child).last }.all?(&:success?)
+        Metaco.poll_events(window)
+        Metaco.window_destroy(window)
+      RUBY
+      output, status = Open3.capture2e(RbConfig.ruby, "-I#{File.expand_path("../lib", __dir__)}", "-rmetaco", "-e", script)
+      assert_true status.success?, output
+    end
+
     test "compute pixels in the background" do
       omit "GUI not available" unless self.class.gui_available?
 

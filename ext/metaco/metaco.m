@@ -11,6 +11,7 @@
 #include <math.h>
 #include <pthread.h>
 #include <stdint.h>
+#include <unistd.h>
 
 static void native_error(NSError **error, NSString *message) {
     if (error) *error = [NSError errorWithDomain:@"Metaco" code:1
@@ -727,6 +728,7 @@ typedef struct {
     int logical_height;
     size_t byte_length;
     BOOL busy;
+    pid_t process;
 } MetacoHandle;
 
 typedef struct {
@@ -735,6 +737,7 @@ typedef struct {
     int width;
     int height;
     size_t byte_length;
+    pid_t process;
 } MetacoTextureHandle;
 
 static VALUE cMetacoWindow;
@@ -841,6 +844,10 @@ static void focus_next_window(void) {
     }
 }
 
+static void require_own_process(pid_t process) {
+    if (process != getpid()) rb_raise(rb_eRuntimeError, "Windows and textures do not work in a forked process; create them there");
+}
+
 static void release_window(void *ptr) {
     @autoreleasepool {
         MetacoWindow *window = (__bridge_transfer MetacoWindow *)ptr;
@@ -862,7 +869,8 @@ static void release_window(void *ptr) {
 
 static void handle_free(void *ptr) {
     MetacoHandle *handle = ptr;
-    if (handle->window) {
+    // AppKit and Metal crash in a forked process, which got a copy of the objects of its parent.
+    if (handle->window && handle->process == getpid()) {
         if (pthread_main_np()) release_window(handle->window);
         else dispatch_async_f(dispatch_get_main_queue(), handle->window, release_window);
     }
@@ -881,6 +889,7 @@ static MetacoHandle *get_handle(VALUE value, BOOL allow_closed) {
     require_main_thread();
     MetacoHandle *handle;
     TypedData_Get_Struct(value, MetacoHandle, &handle_type, handle);
+    require_own_process(handle->process);
     if (!allow_closed && !handle->window) rb_raise(rb_eArgError, "Window is closed");
     if (handle->busy) rb_raise(rb_eRuntimeError, "Window is busy");
     return handle;
@@ -901,7 +910,7 @@ static void release_texture(MetacoTextureHandle *texture) {
 static void texture_free(void *ptr) {
     MetacoTextureHandle *texture = ptr;
     if (!texture) return;
-    release_texture(texture);
+    if (texture->process == getpid()) release_texture(texture);
     ruby_xfree(texture);
 }
 
@@ -917,6 +926,7 @@ static MetacoTextureHandle *get_texture(VALUE value, BOOL allow_destroyed) {
     require_main_thread();
     MetacoTextureHandle *texture;
     TypedData_Get_Struct(value, MetacoTextureHandle, &texture_type, texture);
+    require_own_process(texture->process);
     if (!allow_destroyed && !texture->texture) rb_raise(rb_eArgError, "Texture is destroyed");
     return texture;
 }
@@ -950,6 +960,7 @@ static VALUE cocoa_window_create_native(VALUE self, VALUE width, VALUE height, V
 
     MetacoHandle *handle;
     VALUE result = TypedData_Make_Struct(cMetacoWindow, MetacoHandle, &handle_type, handle);
+    handle->process = getpid();
     handle->window = NULL;
     handle->width = w;
     handle->height = h;
@@ -1509,6 +1520,7 @@ static VALUE cocoa_texture_create_native(VALUE self, VALUE value, VALUE width, V
     if (!window.useMetal) rb_raise(rb_eRuntimeError, "Metal is not available");
     MetacoTextureHandle *texture;
     VALUE result = TypedData_Make_Struct(cMetacoTexture, MetacoTextureHandle, &texture_type, texture);
+    texture->process = getpid();
     texture->owner = value;
     texture->width = w;
     texture->height = h;
